@@ -51,7 +51,7 @@
       "endpoints": [
         "https://github.com/Zevin0319/taige-pet/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkKUldRVmI2UHJSQnluUVZEcW4rOU4zcktUdXpxTlZmbzE5amVsYUEwcUcwc2F3ZWxkWjRtNHRlWUgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA0NzE3MkYzQjQ4NUM2NDcKUldSSHhvVzA4M0p4QklMcWdaWEtrcGZBd1IrRTB1L2UrYzBxc2N0Wk11WjBoN2E0YnJkMUkwVXcK",
       "windows": {
         "installMode": "passive"
       }
