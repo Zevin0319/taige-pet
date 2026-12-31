@@ -42,7 +42,7 @@ jobs:
         with:
           tag_name: v${{ env.VERSION }}
           name: 太歌桌面宠物 v${{ env.VERSION }}
-          draft: true
+          draft: false
           files: |
             release/TaigePet-Setup-*.exe
             release/TaigePet-Setup-*.exe.sig
