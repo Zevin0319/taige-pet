@@ -1,6 +1,6 @@
 [package]
 name = "taige-pet"
-version = "2.0.0"
+version = "2.0.1"
 description = "太歌桌面宠物 — 会陪你敲键盘的桌面猫"
 authors = ["谈志伟"]
 edition = "2021"
