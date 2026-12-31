@@ -1,0 +1,6 @@
+node_modules/
+dist/
+assets/*.webm
+assets/*.ico
+assets/*.png
+*.log

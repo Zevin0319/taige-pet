@@ -1,0 +1,68 @@
+{
+  "author": "谈志伟",
+  "description": "太歌桌面宠物 — 会陪你敲键盘的桌面猫",
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "taige-pet",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "release": "electron-builder --win --publish always"
+  },
+  "version": "1.3.0",
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "uiohook-napi": "^1.5.5"
+  },
+  "build": {
+    "appId": "com.zevin.taige-pet",
+    "productName": "太歌桌面宠物",
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "assets/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "TaigePet-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "太歌桌面宠物",
+      "uninstallDisplayName": "太歌桌面宠物"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Zevin0319",
+        "repo": "taige-pet"
+      }
+    ],
+    "npmRebuild": false
+  }
+}

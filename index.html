@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>太歌桌面宠物</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+    cursor: grab;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  body.dragging { cursor: grabbing; }
+  #stage {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: opacity 0.8s ease, filter 0.8s ease;
+  }
+  #stage.resting { opacity: 1; filter: none; } /* 趴睡动画本身已表达休息，不再变暗 */
+  video, img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+  #fallback { display: none; }
+  @keyframes bounce {
+    0% { transform: translateY(0) scale(1); }
+    35% { transform: translateY(-7%) scale(1.03); }
+    65% { transform: translateY(1.5%) scale(0.99); }
+    100% { transform: translateY(0) scale(1); }
+  }
+  #stage.bounce { animation: bounce 0.55s ease; }
+
+  /* 休息时的 Zzz */
+  #zzz {
+    position: absolute; top: 6%; right: 14%;
+    pointer-events: none; opacity: 0;
+    transition: opacity 0.8s ease;
+    color: #7aa7f2; font-weight: 700;
+  }
+  #zzz.show { opacity: 1; }
+  #zzz span { position: absolute; animation: floatZ 2.6s ease-in-out infinite; }
+  #zzz span:nth-child(1) { font-size: 13px; left: 0; top: 14px; animation-delay: 0s; }
+  #zzz span:nth-child(2) { font-size: 17px; left: 12px; top: 2px; animation-delay: 0.5s; }
+  #zzz span:nth-child(3) { font-size: 22px; left: 28px; top: -14px; animation-delay: 1s; }
+  @keyframes floatZ {
+    0%, 100% { transform: translateY(3px); opacity: 0.45; }
+    50% { transform: translateY(-4px); opacity: 1; }
+  }
+
+  /* 久坐提醒气泡 */
+  #bubble {
+    position: absolute; top: 2%; left: 50%;
+    transform: translate(-50%, 6px);
+    background: rgba(255,255,255,0.96); color: #333;
+    font-size: 13px; line-height: 1.4; white-space: nowrap;
+    padding: 6px 12px; border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+    pointer-events: none; opacity: 0;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+  #bubble.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <video id="pet" src="assets/idle.webm" autoplay loop muted playsinline></video>
+    <img id="fallback" src="assets/taige.png" alt="太歌">
+  </div>
+  <div id="zzz"><span>z</span><span>z</span><span>Z</span></div>
+  <div id="bubble"></div>
+<script>
+  const stage = document.getElementById('stage');
+  const video = document.getElementById('pet');
+  const fallback = document.getElementById('fallback');
+  const zzz = document.getElementById('zzz');
+  const bubble = document.getElementById('bubble');
+  const CLIPS = {
+    idle: 'assets/idle.webm',
+    idleRich: 'assets/idle-rich.webm',
+    sleep: 'assets/sleep.webm',
+    coffee: 'assets/coffee.webm',
+    working: 'assets/working.webm',
+    celebrate: 'assets/celebrate.webm',
+    waking: 'assets/waking.webm',
+    making: 'assets/making.webm',
+  };
+
+  // 状态机优先级：打字 > 手动玩耍/休息 > 自动休息 > 自主活动
+  let typing = false;      // 正在跟随打字
+  let resting = false;     // 休息模式（手动或自动，主进程判定）
+  let oneShot = null;      // 正在播的一次性动作名
+  let oneShotTimer = null;
+
+  function baseClip() {
+    if (typing) return 'working';
+    if (resting) return 'sleep'; // 真趴睡动画 + Zzz
+    return 'idle';
+  }
+
+  function showClip(name, loop) {
+    video.loop = loop;
+    video.playbackRate = 1;
+    if (!video.src.endsWith(CLIPS[name])) video.src = CLIPS[name];
+    video.currentTime = 0;
+    const p = video.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+
+  function applyBase() {
+    oneShot = null;
+    clearTimeout(oneShotTimer);
+    video.onended = null;
+    stage.classList.toggle('resting', resting && !typing);
+    zzz.classList.toggle('show', resting && !typing);
+    showClip(baseClip(), true);
+  }
+
+  // 播一次动作，播完回到基础状态；打字可随时打断
+  function playOnce(name, maxMs) {
+    if (typing) return; // 打字优先级最高
+    oneShot = name;
+    clearTimeout(oneShotTimer);
+    showClip(name, false);
+    const back = () => { if (oneShot === name) applyBase(); };
+    video.onended = back;
+    oneShotTimer = setTimeout(back, maxMs || 8000);
+  }
+
+  function bounce() {
+    stage.classList.remove('bounce');
+    void stage.offsetWidth;
+    stage.classList.add('bounce');
+  }
+
+  let bubbleTimer = null;
+  function showBubble(text, ms) {
+    bubble.textContent = text;
+    bubble.classList.add('show');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms || 6000);
+  }
+
+  video.addEventListener('error', () => {
+    video.style.display = 'none';
+    fallback.style.display = 'block';
+  }, true);
+
+  // —— 拖动与点击区分：移动超过 5px 算拖动 ——
+  let down = null;
+  let dragging = false;
+  let lastClickAt = 0;
+  let clickTimer = null;
+
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    down = { x: e.screenX, y: e.screenY, lastX: e.screenX, lastY: e.screenY };
+    dragging = false;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!down) return;
+    const dx = e.screenX - down.lastX;
+    const dy = e.screenY - down.lastY;
+    if (!dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 5) {
+      dragging = true;
+      document.body.classList.add('dragging');
+      clearTimeout(clickTimer);
+      if (window.pet.activity) window.pet.activity(); // 拖动唤醒休息
+    }
+    if (dragging && (dx || dy)) {
+      down.lastX = e.screenX;
+      down.lastY = e.screenY;
+      window.pet.drag(dx, dy);
+    }
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (e.button !== 0 || !down) return;
+    const wasDragging = dragging;
+    down = null;
+    dragging = false;
+    document.body.classList.remove('dragging');
+    if (wasDragging) {
+      window.pet.dragEnd();
+      return;
+    }
+    if (window.pet.activity) window.pet.activity(); // 点击唤醒休息
+    const now = Date.now();
+    if (now - lastClickAt < 320) {
+      clearTimeout(clickTimer);
+      lastClickAt = 0;
+      playOnce('working', 6000);
+    } else {
+      lastClickAt = now;
+      clickTimer = setTimeout(() => {
+        bounce();
+        playOnce('celebrate', 6000);
+      }, 330);
+    }
+  });
+
+  window.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    window.pet.contextMenu();
+  });
+
+  if (window.pet) {
+    // 跟随打字：只收到「正在打字/停了」布尔值
+    window.pet.onTyping((isTyping) => {
+      typing = isTyping;
+      if (typing) applyBase();            // 打字打断一切，立刻敲键盘
+      else if (!oneShot) applyBase();     // 停手回到待机/休息
+    });
+    // 休息模式开关（主进程判定：手动菜单 / 10 分钟无活动自动）
+    window.pet.onRest((isResting) => {
+      resting = isResting;
+      if (!oneShot) applyBase();
+      else { // 动作播完后 applyBase 会带上休息样式
+        stage.classList.toggle('resting', resting && !typing);
+        zzz.classList.toggle('show', resting && !typing);
+      }
+    });
+    // 自主活动 / 陪它玩 / 久坐伸懒腰 / 喝咖啡
+    window.pet.onAction((action) => {
+      if (action === 'celebrate') { bounce(); playOnce('celebrate', 6000); }
+      else if (action === 'waking') playOnce('waking', 8000);
+      else if (action === 'making') playOnce('making', 9000);
+      else if (action === 'coffee') playOnce('coffee', 7000);
+    });
+    window.pet.onBubble((text) => showBubble(text, 6000));
+  }
+
+  // 丰富待机：每 40~70 秒播一次（眨眼/歪头/洗脸/哈欠），其余时间基础待机
+  function scheduleRichIdle() {
+    setTimeout(() => {
+      scheduleRichIdle();
+      if (!typing && !resting && !oneShot) playOnce('idleRich', 8000);
+    }, (40 + Math.random() * 30) * 1000);
+  }
+  scheduleRichIdle();
+
+  applyBase();
+</script>
+</body>
+</html>
