@@ -1,1 +1,62 @@
-{"$schema": "https://schema.tauri.app/config/2", "app": {"security": {"csp": null}, "windows": [], "withGlobalTauri": true}, "build": {"beforeBuildCommand": "node scripts/ci-diagnose.mjs", "beforeDevCommand": "npx --yes serve -l 1420 ../src", "devUrl": "http://localhost:1420", "frontendDist": "../src"}, "bundle": {"active": true, "category": "Entertainment", "copyright": "谈志伟", "createUpdaterArtifacts": true, "icon": ["icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/icon.ico"], "publisher": "谈志伟", "shortDescription": "太歌桌面宠物 — 会陪你敲键盘的桌面猫", "targets": ["nsis"], "windows": {"nsis": {"displayLanguageSelector": false, "installMode": "currentUser", "installerHooks": "nsis/hooks.nsh", "languages": ["SimpChinese", "English"]}, "webviewInstallMode": {"silent": true, "type": "downloadBootstrapper"}}}, "identifier": "com.zevin.taige-pet", "plugins": {"updater": {"endpoints": ["https://github.com/Zevin0319/taige-pet/releases/latest/download/latest.json"], "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkKUldRVmI2UHJSQnluUVZEcW4rOU4zcktUdXpxTlZmbzE5amVsYUEwcUcwc2F3ZWxkWjRtNHRlWUgK", "windows": {"installMode": "passive"}}}, "productName": "太歌桌面宠物", "version": "2.0.0"}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": null
+    },
+    "windows": [],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "beforeBuildCommand": "",
+    "beforeDevCommand": "npx --yes serve -l 1420 ../src",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../src"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Entertainment",
+    "copyright": "谈志伟",
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/256x256.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "谈志伟",
+    "shortDescription": "太歌桌面宠物 — 会陪你敲键盘的桌面猫",
+    "targets": [
+      "nsis"
+    ],
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "installMode": "currentUser",
+        "installerHooks": "nsis/hooks.nsh",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      },
+      "webviewInstallMode": {
+        "silent": true,
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "identifier": "com.zevin.taige-pet",
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/Zevin0319/taige-pet/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkKUldRVmI2UHJSQnluUVZEcW4rOU4zcktUdXpxTlZmbzE5amVsYUEwcUcwc2F3ZWxkWjRtNHRlWUgK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
+  "productName": "太歌桌面宠物",
+  "version": "2.0.0"
+}
