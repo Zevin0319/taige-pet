@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Decode binary assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force assets | Out-Null
+          Get-ChildItem assets-b64-parts -Filter *.part* | Group-Object { $_.Name -replace '\.b64\.part\d+$','' } | ForEach-Object {
+            $name = $_.Name
+            $b64 = ($_.Group | Sort-Object Name | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
+            $bytes = [Convert]::FromBase64String($b64)
+            [IO.File]::WriteAllBytes("assets/$name", $bytes)
+            Write-Host "decoded $name ($($bytes.Length) bytes)"
+          }
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check if this version already released
+        id: check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release view "v$version" --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "v$version already released, build only"
+            "publish=never" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "v$version not released yet, will publish"
+            "publish=always" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+      - name: Build and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --publish ${{ steps.check.outputs.publish }}
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TaigePet-Setup
+          path: dist/*.exe
