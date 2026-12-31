@@ -27,6 +27,10 @@ struct Settings {
     update_feed_url: String,
     new_year_skin: String, // auto / on / off
     skin: String,          // default / sheep（2.0 新增，旧设置无此字段时默认 default）
+    game_best_coffee: u32, // 游戏区最高分（持久化到 settings.json）
+    game_best_fence: u32,
+    game_best_typing: u32,
+    game_sound: bool, // 游戏音效开关
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -41,6 +45,10 @@ impl Default for Settings {
             update_feed_url: String::new(),
             new_year_skin: "auto".into(),
             skin: "default".into(),
+            game_best_coffee: 0,
+            game_best_fence: 0,
+            game_best_typing: 0,
+            game_sound: true,
         }
     }
 }
@@ -706,10 +714,21 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "feed:custom", "自定义镜像地址…", true, None::<&str>)?,
         ],
     )?;
+    let game_menu = Submenu::with_items(
+        app,
+        "游戏区 🎮",
+        true,
+        &[
+            &MenuItem::with_id(app, "game:coffee", "☕ 接咖啡", true, None::<&str>)?,
+            &MenuItem::with_id(app, "game:fence", "🐑 跳栅栏", true, None::<&str>)?,
+            &MenuItem::with_id(app, "game:typing", "⌨️ 打字大作战", true, None::<&str>)?,
+        ],
+    )?;
     Menu::with_items(
         app,
         &[
             &size_menu,
+            &game_menu,
             &MenuItem::with_id(app, "play", "陪它玩", true, None::<&str>)?,
             &MenuItem::with_id(app, "coffee", "喝咖啡", true, None::<&str>)?,
             &CheckMenuItem::with_id(app, "rest", "休息一会儿", true, resting, None::<&str>)?,
@@ -762,6 +781,23 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "quit", "退出太歌", true, None::<&str>)?,
         ],
     )
+}
+// 游戏区：独立窗口打开 games.html，宠物本体不动，关窗即回宠物
+fn open_game(app: &AppHandle, game: &str) {
+    if let Some(win) = app.get_webview_window("game") {
+        let _ = win.eval(format!("window.__openGame && window.__openGame('{game}')"));
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+    let url = WebviewUrl::App(format!("games.html?game={game}").into());
+    let _ = WebviewWindowBuilder::new(app, "game", url)
+        .title("太歌游戏区")
+        .inner_size(520.0, 640.0)
+        .resizable(false)
+        .maximizable(false)
+        .center()
+        .build();
 }
 fn on_menu(app: &AppHandle, id: &str) {
     use tauri_plugin_autostart::ManagerExt;
@@ -859,6 +895,10 @@ fn on_menu(app: &AppHandle, id: &str) {
             save(app);
             apply_new_year(app, true);
         }
+        "game:coffee" | "game:fence" | "game:typing" => {
+            note_activity(app);
+            open_game(app, id.trim_start_matches("game:"));
+        }
         "check_update" => {
             bubble(app, "正在检查更新…");
             check_update(app.clone(), true);
@@ -928,6 +968,38 @@ fn pet_ready(app: AppHandle) {
     apply_new_year(&app, true);
 }
 
+// 游戏区：最高分/音效持久化到 settings.json
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GameScores { coffee: u32, fence: u32, typing: u32, sound: bool }
+#[tauri::command]
+fn game_get_scores(app: AppHandle) -> GameScores {
+    let st = app.state::<AppState>();
+    let s = &st.inner.lock().unwrap().settings;
+    GameScores { coffee: s.game_best_coffee, fence: s.game_best_fence, typing: s.game_best_typing, sound: s.game_sound }
+}
+#[tauri::command]
+fn game_save_score(app: AppHandle, game: String, score: u32) -> u32 {
+    let st = app.state::<AppState>();
+    let mut g = st.inner.lock().unwrap();
+    let slot = match game.as_str() {
+        "fence" => &mut g.settings.game_best_fence,
+        "typing" => &mut g.settings.game_best_typing,
+        _ => &mut g.settings.game_best_coffee,
+    };
+    if score > *slot { *slot = score; }
+    let best = *slot;
+    save_settings(&g.settings);
+    best
+}
+#[tauri::command]
+fn game_set_sound(app: AppHandle, on: bool) {
+    let st = app.state::<AppState>();
+    let mut g = st.inner.lock().unwrap();
+    g.settings.game_sound = on;
+    save_settings(&g.settings);
+}
+
 fn main() {
     let settings = load_settings();
     HOOK_ENABLED.store(settings.follow_typing, Ordering::Relaxed);
@@ -967,7 +1039,10 @@ fn main() {
             pet_drag_end,
             pet_context_menu,
             pet_activity,
-            pet_ready
+            pet_ready,
+            game_get_scores,
+            game_save_score,
+            game_set_sound
         ])
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(|app| {
