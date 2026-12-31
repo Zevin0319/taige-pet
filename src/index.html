@@ -131,7 +131,8 @@
   let skin = 'default';  // 皮肤：default / sheep（右键菜单切换）
   const sheepImg = document.getElementById('sheep');
   // 绵羊动画素材（assets/sheep/，见该目录 README）：补齐后把 null 改为路径即启用
-  const SHEEP_CLIPS = { idle: null, graze: null, jump: null, sleep: null, wave: null, working: null, making: null };
+  const SHEEP_CLIPS = { idle:'assets/sheep/sheep-graze.webm', graze:'assets/sheep/sheep-graze.webm', jump:'assets/sheep/sheep-jump.webm', sleep:'assets/sheep/sheep-sleep.webm', wave:'assets/sheep/sheep-wave.webm', working:'assets/sheep/sheep-working.webm', making:'assets/sheep/sheep-making.webm' };
+  const SHEEP_MAP = { idle:'idle', idleRich:'wave', coffee:'graze', celebrate:'jump', waking:'wave', making:'making', working:'working', sleep:'sleep' };
   function sheepMode() { return skin === 'sheep' && !newYear; } // 新年期间统一绵羊新年版烟花
 
   function baseClip() {
@@ -144,18 +145,20 @@
     video.classList.toggle('card', name === 'fireworks');
     video.loop = loop;
     video.playbackRate = 1;
-    if (!video.src.endsWith(CLIPS[name])) video.src = CLIPS[name];
+    const src = (sheepMode() && SHEEP_MAP[name]) ? SHEEP_CLIPS[SHEEP_MAP[name]] : CLIPS[name];
+    if (!video.src.endsWith(src)) video.src = src;
     video.currentTime = 0;
     const p = video.play();
     if (p && p.catch) p.catch(() => {});
   }
 
   function applyBase() {
-    if (sheepMode()) { // 绵羊皮肤：静态图占位（动画素材待补）
-      oneShot = null; clearTimeout(oneShotTimer);
-      video.style.display = 'none'; sheepImg.style.display = 'block';
+    if (sheepMode()) { // 春节羊：6 动画已接入
+      sheepImg.style.display = 'none'; video.style.display = '';
+      oneShot = null; clearTimeout(oneShotTimer); video.onended = null;
       stage.classList.toggle('resting', resting && !typing);
       zzz.classList.toggle('show', resting && !typing);
+      showClip(baseClip(), true);
       return;
     }
     sheepImg.style.display = 'none'; video.style.display = '';
@@ -170,7 +173,6 @@
   // 播一次动作，播完回到基础状态；打字可随时打断
   function playOnce(name, maxMs) {
     if (typing) return; // 打字优先级最高
-    if (sheepMode() && name !== 'fireworks') { bounce(); return; } // 春节羊占位期：动作弹跳，放烟花除外
     oneShot = name;
     clearTimeout(oneShotTimer);
     if (name === 'fireworks') { sheepImg.style.display = 'none'; video.style.display = ''; }
