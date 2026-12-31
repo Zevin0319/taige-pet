@@ -100,6 +100,13 @@ const $ = id => document.getElementById(id);
 const GRAY = '#8a97a8'; // 锁定色调：牛马上班灰蓝
 const taigeImg = new Image(); taigeImg.src = 'assets/taige.png';
 const sheepImg = new Image(); sheepImg.src = 'assets/sheep/sheep.png';
+/* 动态角色：alpha webm 动画，静态图仅作加载兜底 */
+function mkVid(src){const v=document.createElement('video');v.src=src;v.muted=true;v.loop=true;v.autoplay=true;v.playsInline=true;v.preload='auto';v.play().catch(()=>{});return v;}
+const vidCoffee=mkVid('assets/idle-rich.webm');
+const vidTyping=mkVid('assets/working.webm');
+const vidSheepRun=mkVid('assets/sheep/sheep-working.webm');
+const vidSheepJump=mkVid('assets/sheep/sheep-jump.webm');
+document.addEventListener('pointerdown',()=>{[vidCoffee,vidTyping,vidSheepRun,vidSheepJump].forEach(v=>v.play().catch(()=>{}));},{once:true});
 
 /* ---------- 持久化：Tauri settings.json，浏览器预览时 localStorage ---------- */
 const store = { best: { coffee: 0, fence: 0, typing: 0 }, sound: true };
@@ -205,7 +212,7 @@ function sparkle(x, y, c) { for (let i = 0; i < 10; i++) { const a = Math.random
 
 /* ---------- 绘制工具 ---------- */
 function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
-function drawCat(img, x, y, s, opt) {
+function drawCat(img, x, y, s, opt) { if(img&&img.tagName==='VIDEO'&&img.readyState<2) img=(img===vidSheepRun||img===vidSheepJump)?sheepImg:taigeImg;
   opt = opt || {};
   // 地面影子
   ctx.save();
@@ -214,7 +221,8 @@ function drawCat(img, x, y, s, opt) {
   ctx.translate(x, y); ctx.rotate(opt.tilt || 0);
   const sq = opt.squash || 0; // -1..1 挤压拉伸
   ctx.scale(1 + sq * 0.09, 1 - sq * 0.11);
-  if (img.complete && img.naturalWidth) ctx.drawImage(img, -s / 2, -s, s, s);
+  if (img && img.tagName==='VIDEO' && img.readyState>=2) ctx.drawImage(img, -s/2, -s, s, s);
+  else if (img && img.complete && img.naturalWidth) ctx.drawImage(img, -s / 2, -s, s, s);
   else { ctx.fillStyle = GRAY; ctx.beginPath(); ctx.arc(0, -s / 2, s / 2.4, 0, 7); ctx.fill(); }
   ctx.restore();
 }
@@ -337,7 +345,7 @@ function coffeeStep(dt, t) {
     }
   }
   coffee.items = coffee.items.filter(i => !i.dead);
-  drawCat(taigeImg, coffee.x, groundY + bob, 118, { tilt: Math.max(-0.14, Math.min(0.14, coffee.vx * 0.00035)), squash: coffee.squash, groundY });
+  drawCat(vidCoffee, coffee.x, groundY + bob, 118, { tilt: Math.max(-0.14, Math.min(0.14, coffee.vx * 0.00035)), squash: coffee.squash, groundY });
 }
 
 /* ---------- 跳栅栏：草原场景 ---------- */
@@ -430,7 +438,7 @@ function fenceStep(dt, t) {
   }
   fence.fences = fence.fences.filter(f => f.x > -70);
   const tilt = fence.y < 0 ? Math.max(-0.16, Math.min(0.2, fence.vy * 0.00022)) : Math.sin(t * 10) * 0.02;
-  drawCat(sheepImg, catX, catY, 112, { tilt, squash: fence.squash, groundY, shadowScale: Math.max(0.45, 1 + fence.y / 260) });
+  drawCat(fence.y<-8?vidSheepJump:vidSheepRun, catX, catY, 112, { tilt, squash: fence.squash, groundY, shadowScale: Math.max(0.45, 1 + fence.y / 260) });
 }
 
 /* ---------- 打字大作战：办公室场景 ---------- */
@@ -498,7 +506,7 @@ function typingStep(dt, t) {
   typing.shake *= Math.pow(0.0001, dt);
   typing.squash *= Math.pow(0.0018, dt);
   const groundY = H - 30;
-  drawCat(taigeImg, W / 2, groundY - 66 + Math.sin(t * 3.4) * 2, 104, { squash: typing.squash, groundY });
+  drawCat(vidTyping, W / 2, groundY - 66 + Math.sin(t * 3.4) * 2, 104, { squash: typing.squash, groundY });
   drawKeyboard(W / 2, H - 96, typing.word[typing.typed.length]);
   // 下一个单词预告
   ctx.font = '13px Consolas,monospace'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(91,122,153,.75)';
@@ -558,9 +566,9 @@ function frame(now) {
     STEP[game](dt, t);
   } else {
     // 静止场景做背景（不推进游戏逻辑，避免结算后重复判定）
-    if (game === 'coffee') { coffeeScene(t); drawCat(taigeImg, coffee.x, H - 30 + Math.sin(t * 3.2) * 2.5, 118, { groundY: H - 30 }); }
-    else if (game === 'fence') { fenceScene(t, 0); drawCat(sheepImg, 96, H - 30, 112, { groundY: H - 30 }); }
-    else { typingScene(t); drawCat(taigeImg, W / 2, H - 96 + Math.sin(t * 3.4) * 2, 104, { groundY: H - 30 }); drawKeyboard(W / 2, H - 96, null); }
+    if (game === 'coffee') { coffeeScene(t); drawCat(vidCoffee, coffee.x, H - 30 + Math.sin(t * 3.2) * 2.5, 118, { groundY: H - 30 }); }
+    else if (game === 'fence') { fenceScene(t, 0); drawCat(vidSheepRun, 96, H - 30, 112, { groundY: H - 30 }); }
+    else { typingScene(t); drawCat(vidTyping, W / 2, H - 96 + Math.sin(t * 3.4) * 2, 104, { groundY: H - 30 }); drawKeyboard(W / 2, H - 96, null); }
     if (state === 'pause') {
       ctx.fillStyle = 'rgba(74,63,53,.35)'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 26px "Microsoft YaHei"'; ctx.textAlign = 'center';
