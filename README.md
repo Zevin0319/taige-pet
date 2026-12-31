@@ -1,71 +1,85 @@
-# 太歌桌面宠物
+# 太歌桌面宠物 · Tauri 版（v2.0.0）
 
-会陪你敲键盘的桌面猫（Windows）。透明背景常驻桌面，你打字它就跟着敲键盘，
-闲着会自己玩、喝咖啡，久了趴下睡觉，还会提醒你起来活动。
+从 Electron v1.4.0 重写为 Tauri v2 + 系统 WebView2，目标安装包 ≤15MB（预计 5~8MB：
+动画素材已从 17.8MB 瘦身到 2.4MB，Tauri 运行时约 3~5MB，NSIS LZMA 压缩后更小）。
 
-## 功能
+**当前状态：已推送 GitHub main（Electron v1.4 备份在 electron-v1.4 分支）；二进制素材以 assets-b64-parts/ 分片存放，构建前运行 node scripts/decode-assets.mjs 还原（workflow 已含此步）。未发 Release，等 workflow 与 Secret 就绪后构建。**
 
-- 跟随打字：检测到你在打字，自动切换敲键盘动画；停下约 2.5 秒切回待机
-- 丰富待机：眨眼、歪头、洗脸、打哈欠轮换
-- 休息模式：10 分钟无打字无互动，趴下睡觉飘 Zzz；一打字/点击/拖动立刻醒
-- 自己活动：每 2~5 分钟随机伸懒腰、做手工、庆祝、喝咖啡或散步一小段
-- 喝咖啡：连续打字超过 3 分钟后停手，陪你喝一口；右键也可手动触发
-- 久坐提醒：累计打字满 50 分钟提醒起来活动
-- 单击庆祝、双击敲键盘、拖动摆放；右键菜单调大小/置顶/开机自启等
-- 新年皮肤：12月31日~1月3日自动换上红围巾新年装，单击放烟花彩纸；
-  右键「新年皮肤」可手动开/关
-- 自动更新：启动后及每 6 小时检查 GitHub Releases，有新版自动下载，
-  下载完弹窗问是否立即重启安装；右键「检查更新」可手动查。
-  更新源可配置：设置文件里填 `updateFeedUrl`（generic feed 目录地址，
-  需含 latest.yml）即可走镜像源，检查失败静默不打扰
+## 功能对照（与 Electron 1.4 一一对应）
 
-## 更新日志
+| 功能 | Electron 1.4 | Tauri 2.0 |
+|---|---|---|
+| 透明无边框置顶窗口、拖动 | BrowserWindow | WebviewWindow（transparent/decorations:false） |
+| 点击庆祝 / 双击工作 / 新年点击彩纸 | 前端状态机 | 同一前端逻辑原样复用 |
+| 右键菜单（大小/陪它玩/喝咖啡/休息/自己活动/久坐提醒/置顶/跟随打字/开机自启/新年皮肤/检查更新/更新源/退出） | Electron Menu | Tauri 原生 Menu + CheckMenuItem |
+| 跟随打字（只测节奏不记内容） | uiohook-napi | Rust `SetWindowsHookEx(WH_KEYBOARD_LL)`，回调不读键值 |
+| 久坐提醒 50 分钟 / 打字爆发 3 分钟停后喝咖啡 | 主进程状态机 | Rust 后台线程状态机 |
+| 自动休息（10 分钟）/ 自主活动 / 散步 | 主进程 | Rust 后台线程 |
+| 新年皮肤 12.31–1.3 自动、跨午夜切换、首次气泡 | 主进程 | Rust（GetLocalTime 本地日期） |
+| 设置持久化 | `%APPDATA%\太歌桌面宠物\settings.json` | **同一路径同一字段**（含 updateFeedUrl） |
+| 单实例 | requestSingleInstanceLock | tauri-plugin-single-instance |
+| 开机自启 | loginItemSettings | tauri-plugin-autostart |
+| 自动更新 | electron-updater + latest.yml | tauri-plugin-updater + latest.json（签名校验） |
+| 更新源镜像 | settings.updateFeedUrl 目录 | 同一设置，目录里找 latest.json |
+| 进程名 | 太歌桌面宠物.exe | 太歌桌面宠物.exe（productName） |
+| 新年动画 | 旧版（挥爪无肉垫） | **肉垫版**（深蓝底逐帧抠图转透明 webm） |
 
-- v1.4.0：新年皮肤（跨年自动启用、单击烟花彩纸、菜单可开关）；
-  进程名显示为「太歌桌面宠物」不再是 Electron
-- v1.3.x：自动更新（GitHub Releases，更新源可配置镜像）
-- v1.2.0：真趴睡、喝咖啡、丰富待机
+## 从 1.4 平滑升级方案
 
-## 隐私
+1. Release 里同时放四件套：`TaigePet-Setup-2.0.0.exe`、`.exe.sig`、`latest.json`、`latest.yml`。
+2. Electron 1.4 的 electron-updater 读 `latest.yml`（含 exe 的 sha512，base64；
+   由 `scripts/make-latest-yml.mjs` 生成），把 Tauri 版 NSIS 安装包当普通安装包下载后 `/S` 运行。
+3. 安装包预装钩子（`src-tauri/nsis/hooks.nsh`）：
+   - 记录旧版是否开过开机自启；
+   - 静默卸载 `%LOCALAPPDATA%\Programs\太歌桌面宠物` 的 Electron 旧版并清理残留目录；
+   - 清理早期手动安装版注册表残留；
+   - 装完后若旧版开过自启，把 Run 项指向新版 exe；
+   - **不碰** `%APPDATA%\太歌桌面宠物\settings.json`，设置（含镜像更新源）无缝继承。
+4. 之后更新走 Tauri 自己的 updater（latest.json + minisign 签名校验）。
+5. 镜像源用户：镜像目录需同时同步 exe / latest.json / latest.yml 三个文件，
+   1.4 读 latest.yml、2.0 读 latest.json，互不干扰。
 
-跟随打字只检测「打字节奏」：程序只记录最近几次按键的时间戳来判断是否正在打字，
-不读取、不存储、不上传任何具体按键内容，代码中不保存 keycode。
-右键菜单可随时关闭。除了检查更新外，程序无其他网络访问、无遥测。
+## 上线步骤（用户手动完成的部分）
 
-## 安装
+1. 把本工程推到 GitHub 仓库（可沿用 `Zevin0319/taige-pet`，注意先备份 Electron 版代码；
+   或新建仓库）。**不要**提交 `TAURI_SIGNING_PRIVATE_KEY.txt`（已在 .gitignore）。
+2. 把 `.github/workflows/release-tauri.yml` 放进仓库（Muse GitHub App 写不了该路径，需手动）。
+3. 仓库 Settings → Secrets and variables → Actions 新增：
+   - `TAURI_SIGNING_PRIVATE_KEY`：`TAURI_SIGNING_PRIVATE_KEY.txt` 的全部内容
+     （与 tauri.conf.json 里已写入的公钥配对；私钥文件交付后请妥善保管并从本地删除副本）
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：留空（本密钥无密码）
+4. 推送 `v2.0.0` 标签或手动 Run workflow → windows-latest 构建 → 生成 **draft** Release，
+   检查产物后手动 Publish。
+5. 先在自己电脑上验证：1.4 检查更新 → 自动升级到 2.0 → 设置/镜像源/自启都在、无双份残留；
+   公司网络镜像源再测一遍。
 
-到 [Releases](https://github.com/Zevin0319/taige-pet/releases) 下载
-`TaigePet-Setup-x.y.z.exe` 双击安装（当前用户安装，不需要管理员权限）。
-安装包未签名，SmartScreen 可能提示「未知发布者」，点「更多信息 → 仍要运行」。
+## 本地开发
 
-## 构建与发版
-
-环境：Node.js 20+。二进制动画资源以 base64 分片文本存放在 `assets-b64-parts/`，
-构建前先解码回 `assets/`：
-
-```powershell
-# Windows PowerShell
-New-Item -ItemType Directory -Force assets | Out-Null
-Get-ChildItem assets-b64-parts -Filter *.part* | Group-Object { $_.Name -replace '\.b64\.part\d+$','' } | ForEach-Object {
-  $b64 = ($_.Group | Sort-Object Name | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
-  [IO.File]::WriteAllBytes("assets/$($_.Name)", [Convert]::FromBase64String($b64))
-}
+```bash
 npm install
-npm run dist   # 本地打包，产物在 dist/
+npm run dev     # 需要 Windows + WebView2（Win10 1803+/Win11 自带或自动下载 bootstrapper）
+npm run build   # 产出 NSIS 安装包
 ```
 
-发新版：改 `package.json` 的 `version`，推送到 `main` 分支，
-GitHub Actions（`.github/workflows/release.yml`）会自动在 Windows 上构建
-并发布到 Releases（同版本已发布则只构建不重复发布）。
-已安装的宠物会自动收到更新。
+## 已知风险 / 待真机验证
 
-## 文件说明
+- Windows 真机未验证：透明窗口、WebView2 播放 alpha webm、键盘钩子、右键菜单勾选状态、
+  NSIS 迁移钩子、electron-updater 拉起安装包、Tauri updater 签名校验。
+- 设置里 x/y 在 Electron 版是 DIP 坐标、Tauri 版按物理像素存；高 DPI 下首次启动位置可能偏移，
+  已做工作区钳制，拖一次即修正。
+- WebView2 采用 downloadBootstrapper：极少数没装 WebView2 的机器安装时需联网下载运行时。
+- 更新弹窗行为与 Electron 版略有不同：下载完成后弹窗确认，选「稍后」则下次检查再提示
+  （Electron 版是退出时自动装）。
 
-- `main.js` — Electron 主进程（窗口、菜单、打字检测、自动更新、设置持久化）
-- `preload.js` — 渲染进程桥接
-- `index.html` — 宠物动画与拖动/点击交互
-- `assets-b64-parts/` — 动画（透明 WebM）与图标的 base64 分片文本，CI 拼接解码为 `assets/`
+## 皮肤系统（2.0 新增，用户定稿三款独立不混搭）
 
-## 许可证
+1. **牛马上班**（默认）：耳机 + 键盘 + 咖啡，全部原有动作。
+2. **限定新年**：红围巾 + 小红帽 + 福袋 + 挥爪肉垫（肉垫版动画，无羊元素），
+   12月31日–1月3日自动启用（菜单「限定新年」可 auto/on/off），点击撒红金彩纸。
+3. **春节羊**：绵羊装 + 小白角，情景动作吃草/跳栅栏/草地睡觉/挥爪（动画待补，
+   清单见 `src/assets/sheep/README.md`，占位期静态图 + 呼吸浮动）；
+   **放烟花动画归春节羊**，点击春节羊触发（深蓝夜空圆角卡片式呈现，
+   色键会伤烟花细丝故不抠图）。
 
-MIT。形象「太歌」为作者家猫的卡通版。
+右键菜单「皮肤」三选一：牛马上班 / 春节羊 / 限定新年；选前两者自动关限定新年叠加。
+设置存 settings.json：`skin`（default/sheep，2.0 新字段）+ `newYearSkin`（auto/on/off，沿用旧字段）。

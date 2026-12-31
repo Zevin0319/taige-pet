@@ -1,6 +1,5 @@
 node_modules/
-dist/
-assets/*.webm
-assets/*.ico
-assets/*.png
-*.log
+src-tauri/target/
+release/
+TAURI_SIGNING_PRIVATE_KEY.txt
+*.key
