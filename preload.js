@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('pet', {
   onTyping: (cb) => ipcRenderer.on('pet:typing', (_e, isTyping) => cb(isTyping)),
   onRest: (cb) => ipcRenderer.on('pet:rest', (_e, resting) => cb(resting)),
   onAction: (cb) => ipcRenderer.on('pet:action', (_e, action) => cb(action)),
+  onNewYear: (cb) => ipcRenderer.on('pet:newyear', (_e, on) => cb(on)),
   onBubble: (cb) => ipcRenderer.on('pet:bubble', (_e, text) => cb(text)),
 });

@@ -62,6 +62,8 @@
     transition: opacity 0.4s ease, transform 0.4s ease;
   }
   #bubble.show { opacity: 1; transform: translate(-50%, 0); }
+  /* 新年点击烟花/彩纸 */
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -71,6 +73,7 @@
   </div>
   <div id="zzz"><span>z</span><span>z</span><span>Z</span></div>
   <div id="bubble"></div>
+  <canvas id="fx"></canvas>
 <script>
   const stage = document.getElementById('stage');
   const video = document.getElementById('pet');
@@ -86,6 +89,7 @@
     celebrate: 'assets/celebrate.webm',
     waking: 'assets/waking.webm',
     making: 'assets/making.webm',
+    newyear: 'assets/newyear.webm',
   };
 
   // 状态机优先级：打字 > 手动玩耍/休息 > 自动休息 > 自主活动
@@ -93,11 +97,12 @@
   let resting = false;     // 休息模式（手动或自动，主进程判定）
   let oneShot = null;      // 正在播的一次性动作名
   let oneShotTimer = null;
+  let newYear = false;   // 新年皮肤（主进程判定：跨年自动/菜单手动）
 
   function baseClip() {
     if (typing) return 'working';
     if (resting) return 'sleep'; // 真趴睡动画 + Zzz
-    return 'idle';
+    return newYear ? 'newyear' : 'idle';
   }
 
   function showClip(name, loop) {
@@ -197,7 +202,8 @@
       lastClickAt = now;
       clickTimer = setTimeout(() => {
         bounce();
-        playOnce('celebrate', 6000);
+        if (newYear) confettiBurst(); // 新年模式：放烟花彩纸，留在新年待机
+        else playOnce('celebrate', 6000);
       }, 330);
     }
   });
@@ -231,16 +237,65 @@
       else if (action === 'coffee') playOnce('coffee', 7000);
     });
     window.pet.onBubble((text) => showBubble(text, 6000));
+    window.pet.onNewYear((on) => {
+      newYear = !!on;
+      if (!typing && !resting && !oneShot) applyBase();
+      if (newYear) confettiBurst();
+    });
   }
 
   // 丰富待机：每 40~70 秒播一次（眨眼/歪头/洗脸/哈欠），其余时间基础待机
   function scheduleRichIdle() {
     setTimeout(() => {
       scheduleRichIdle();
-      if (!typing && !resting && !oneShot) playOnce('idleRich', 8000);
+      if (!typing && !resting && !oneShot && !newYear) playOnce('idleRich', 8000);
     }, (40 + Math.random() * 30) * 1000);
   }
   scheduleRichIdle();
+
+  // —— 新年彩纸/烟花：canvas 粒子，无外部库 ——
+  const fx = document.getElementById('fx');
+  const fxCtx = fx.getContext('2d');
+  let particles = [];
+  let fxRunning = false;
+  function sizeFx() { fx.width = innerWidth * devicePixelRatio; fx.height = innerHeight * devicePixelRatio; }
+  addEventListener('resize', sizeFx); sizeFx();
+  function confettiBurst() {
+    const colors = ['#e63946', '#f4b942', '#ffd166', '#ff8fa3', '#fff3b0', '#d62828'];
+    const cx = fx.width / 2, cy = fx.height * 0.42;
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = (2 + Math.random() * 6) * devicePixelRatio;
+      particles.push({
+        x: cx, y: cy,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3 * devicePixelRatio,
+        w: (4 + Math.random() * 5) * devicePixelRatio,
+        h: (3 + Math.random() * 4) * devicePixelRatio,
+        rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+        color: colors[(Math.random() * colors.length) | 0],
+        circle: Math.random() < 0.35, life: 1,
+        decay: 0.008 + Math.random() * 0.01,
+      });
+    }
+    if (!fxRunning) { fxRunning = true; requestAnimationFrame(fxTick); }
+  }
+  function fxTick() {
+    fxCtx.clearRect(0, 0, fx.width, fx.height);
+    particles = particles.filter((p) => p.life > 0 && p.y < fx.height + 20);
+    for (const p of particles) {
+      p.vy += 0.16 * devicePixelRatio; p.vx *= 0.99;
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= p.decay;
+      fxCtx.save();
+      fxCtx.globalAlpha = Math.max(p.life, 0);
+      fxCtx.translate(p.x, p.y); fxCtx.rotate(p.rot);
+      fxCtx.fillStyle = p.color;
+      if (p.circle) { fxCtx.beginPath(); fxCtx.arc(0, 0, p.w / 2, 0, Math.PI * 2); fxCtx.fill(); }
+      else fxCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      fxCtx.restore();
+    }
+    if (particles.length) requestAnimationFrame(fxTick);
+    else { fxRunning = false; fxCtx.clearRect(0, 0, fx.width, fx.height); }
+  }
 
   applyBase();
 </script>

@@ -1,9 +1,10 @@
 const { app, BrowserWindow, Menu, ipcMain, screen, dialog, shell } = require('electron');
+app.setName('太歌桌面宠物'); // 任务管理器/通知里显示中文名，而不是 Electron
 const path = require('path');
 const fs = require('fs');
 
 const SIZES = { small: 160, medium: 220, large: 300 };
-const DEFAULTS = { size: 'medium', alwaysOnTop: true, followTyping: true, selfActive: true, sedentaryReminder: true, x: null, y: null, updateFeedUrl: '' };
+const DEFAULTS = { size: 'medium', alwaysOnTop: true, followTyping: true, selfActive: true, sedentaryReminder: true, x: null, y: null, updateFeedUrl: '', newYearSkin: 'auto' }; // auto=跨年期间自动开 / on / off
 
 let win = null;
 let settings = { ...DEFAULTS };
@@ -30,6 +31,31 @@ function saveSettings() {
       fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf8');
     } catch (_) { /* 桌面宠物不因保存失败打扰用户 */ }
   }, 250);
+}
+
+// —— 新年皮肤：12月31日~1月3日自动启用，菜单可手动开/关 ——
+function isNewYearSeason(d) {
+  d = d || new Date();
+  const m = d.getMonth(), day = d.getDate();
+  return (m === 11 && day === 31) || (m === 0 && day <= 3);
+}
+let newYearOn = false;
+let newYearGreeted = false;
+function effectiveNewYear() {
+  if (settings.newYearSkin === 'on') return true;
+  if (settings.newYearSkin === 'off') return false;
+  return isNewYearSeason();
+}
+function applyNewYear(greet) {
+  const next = effectiveNewYear();
+  const changed = next !== newYearOn;
+  newYearOn = next;
+  sendToPet('pet:newyear', newYearOn);
+  if (newYearOn && greet && !newYearGreeted) {
+    newYearGreeted = true;
+    setTimeout(() => sendToPet('pet:bubble', '新年快乐！🎆'), 800);
+  }
+  return changed;
 }
 
 function clampToWorkArea(x, y, size) {
@@ -78,6 +104,7 @@ function createWindow() {
 
   win.setAlwaysOnTop(settings.alwaysOnTop, 'floating');
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.webContents.on('did-finish-load', () => applyNewYear(true));
 
   win.on('moved', () => {
     if (!win || wanderAnim) return;
@@ -265,6 +292,7 @@ function scheduleAutonomousPlay() {
 // 每 20 秒检查：自动休息、久坐累计
 function activityTick() {
   const now = Date.now();
+  if (effectiveNewYear() !== newYearOn) applyNewYear(true); // 跨过午夜自动换装
   if (isTyping) {
     if (lastTypingTickAt) typingAccumMs += now - lastTypingTickAt;
     lastTypingTickAt = now;
@@ -344,6 +372,14 @@ function showContextMenu() {
       click: (item) => {
         app.setLoginItemSettings({ openAtLogin: item.checked, path: process.execPath });
       },
+    },
+    {
+      label: '新年皮肤',
+      submenu: [
+        { label: '自动（12月31日~1月3日）', type: 'radio', checked: settings.newYearSkin === 'auto', click: () => { settings.newYearSkin = 'auto'; saveSettings(); applyNewYear(true); } },
+        { label: '开', type: 'radio', checked: settings.newYearSkin === 'on', click: () => { settings.newYearSkin = 'on'; saveSettings(); applyNewYear(true); } },
+        { label: '关', type: 'radio', checked: settings.newYearSkin === 'off', click: () => { settings.newYearSkin = 'off'; saveSettings(); applyNewYear(false); } },
+      ],
     },
     { type: 'separator' },
     { label: '检查更新', click: () => checkForUpdatesManual() },

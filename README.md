@@ -12,10 +12,19 @@
 - 喝咖啡：连续打字超过 3 分钟后停手，陪你喝一口；右键也可手动触发
 - 久坐提醒：累计打字满 50 分钟提醒起来活动
 - 单击庆祝、双击敲键盘、拖动摆放；右键菜单调大小/置顶/开机自启等
+- 新年皮肤：12月31日~1月3日自动换上红围巾新年装，单击放烟花彩纸；
+  右键「新年皮肤」可手动开/关
 - 自动更新：启动后及每 6 小时检查 GitHub Releases，有新版自动下载，
   下载完弹窗问是否立即重启安装；右键「检查更新」可手动查。
   更新源可配置：设置文件里填 `updateFeedUrl`（generic feed 目录地址，
   需含 latest.yml）即可走镜像源，检查失败静默不打扰
+
+## 更新日志
+
+- v1.4.0：新年皮肤（跨年自动启用、单击烟花彩纸、菜单可开关）；
+  进程名显示为「太歌桌面宠物」不再是 Electron
+- v1.3.x：自动更新（GitHub Releases，更新源可配置镜像）
+- v1.2.0：真趴睡、喝咖啡、丰富待机
 
 ## 隐私
 
@@ -31,15 +40,15 @@
 
 ## 构建与发版
 
-环境：Node.js 20+。二进制动画资源以 base64 文本存放在 `assets-b64/`，
+环境：Node.js 20+。二进制动画资源以 base64 分片文本存放在 `assets-b64-parts/`，
 构建前先解码回 `assets/`：
 
 ```powershell
 # Windows PowerShell
 New-Item -ItemType Directory -Force assets | Out-Null
-Get-ChildItem assets-b64 -Filter *.b64 | ForEach-Object {
-  [IO.File]::WriteAllBytes("assets/$($_.BaseName)",
-    [Convert]::FromBase64String((Get-Content $_.FullName -Raw)))
+Get-ChildItem assets-b64-parts -Filter *.part* | Group-Object { $_.Name -replace '\.b64\.part\d+$','' } | ForEach-Object {
+  $b64 = ($_.Group | Sort-Object Name | ForEach-Object { Get-Content $_.FullName -Raw }) -join ''
+  [IO.File]::WriteAllBytes("assets/$($_.Name)", [Convert]::FromBase64String($b64))
 }
 npm install
 npm run dist   # 本地打包，产物在 dist/
@@ -55,7 +64,7 @@ GitHub Actions（`.github/workflows/release.yml`）会自动在 Windows 上构�
 - `main.js` — Electron 主进程（窗口、菜单、打字检测、自动更新、设置持久化）
 - `preload.js` — 渲染进程桥接
 - `index.html` — 宠物动画与拖动/点击交互
-- `assets-b64/` — 动画（透明 WebM）与图标的 base64 文本，CI 解码为 `assets/`
+- `assets-b64-parts/` — 动画（透明 WebM）与图标的 base64 分片文本，CI 拼接解码为 `assets/`
 
 ## 许可证
 
