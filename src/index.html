@@ -114,6 +114,9 @@
     idleRich: 'assets/idle-rich.webm',
     sleep: 'assets/sleep.webm',
     coffee: 'assets/coffee.webm',
+    coffeeRefill: 'assets/coffee-refill.webm', // 喝咖啡回血（v2.0.3 新动作，与 coffee 轮换）
+    stretch: 'assets/stretch.webm', // 伸懒腰（v2.0.3 新动作，自主待机轮换）
+    yawn: 'assets/yawn.webm', // 打哈欠（v2.0.3 新动作，自主待机轮换）
     working: 'assets/working.webm',
     celebrate: 'assets/celebrate.webm',
     waking: 'assets/waking.webm',
@@ -127,6 +130,7 @@
   let resting = false;     // 休息模式（手动或自动，主进程判定）
   let oneShot = null;      // 正在播的一次性动作名
   let oneShotTimer = null;
+  let coffeeFlip = false; // 喝咖啡动作新老轮换标记
   let newYear = false;   // 新年皮肤（主进程判定：跨年自动/菜单手动）
   let skin = 'default';  // 皮肤：default / sheep（右键菜单切换）
   const sheepImg = document.getElementById('sheep');
@@ -283,7 +287,7 @@
       if (action === 'celebrate') { bounce(); playOnce('celebrate', 6000); }
       else if (action === 'waking') playOnce('waking', 8000);
       else if (action === 'making') playOnce('making', 9000);
-      else if (action === 'coffee') playOnce('coffee', 7000);
+      else if (action === 'coffee') { coffeeFlip = !coffeeFlip; playOnce(coffeeFlip && !sheepMode() ? 'coffeeRefill' : 'coffee', 7000); } // 新老咖啡动作轮换（羊皮肤仍走原映射）
     });
     window.pet.onBubble((text) => showBubble(text, 6000));
     if (window.pet.onSkin) window.pet.onSkin((s) => { skin = s; if (!oneShot) applyBase(); });
@@ -294,11 +298,17 @@
     });
   }
 
-  // 丰富待机：每 40~70 秒播一次（眨眼/歪头/洗脸/哈欠），其余时间基础待机
+  // 丰富待机：每 40~70 秒轮换一次（丰富待机/伸懒腰/打哈欠），其余时间基础待机
+  const RICH_IDLE = ['idleRich', 'stretch', 'yawn'];
+  let richIdx = 0;
   function scheduleRichIdle() {
     setTimeout(() => {
       scheduleRichIdle();
-      if (!typing && !resting && !oneShot && !newYear) playOnce('idleRich', 8000);
+      if (!typing && !resting && !oneShot && !newYear) {
+        let name = RICH_IDLE[richIdx++ % RICH_IDLE.length];
+        if (sheepMode() && name !== 'idleRich') name = 'idleRich'; // 羊皮肤保持原有映射，不混牛马上班动作
+        playOnce(name, 8000);
+      }
     }, (40 + Math.random() * 30) * 1000);
   }
   scheduleRichIdle();

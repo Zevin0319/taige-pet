@@ -4,6 +4,9 @@ import { dirname } from 'path';
 const files = [
   ["src/assets/celebrate.webm", ["src__assets__celebrate.webm.b64.part00"]],
   ["src/assets/coffee.webm", ["src__assets__coffee.webm.b64.part00"]],
+  ["src/assets/coffee-refill.webm", ["src__assets__coffee-refill.webm.b64.part00"]],
+  ["src/assets/stretch.webm", ["src__assets__stretch.webm.b64.part00"]],
+  ["src/assets/yawn.webm", ["src__assets__yawn.webm.b64.part00"]],
   ["src/assets/idle-rich.webm", ["src__assets__idle-rich.webm.b64.part00"]],
   ["src/assets/idle.webm", ["src__assets__idle.webm.b64.part00"]],
   ["src/assets/making.webm", ["src__assets__making.webm.b64.part00"]],
