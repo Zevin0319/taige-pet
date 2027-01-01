@@ -528,6 +528,8 @@ fn background_loop(app: AppHandle) {
 }
 
 // ---------- 自动更新 ----------
+const GITEE_UPDATE_ENDPOINT: &str =
+    "https://gitee.com/Zevin0319/taige-pet/raw/main/latest.json";
 const DEFAULT_UPDATE_ENDPOINT: &str =
     "https://github.com/Zevin0319/taige-pet/releases/latest/download/latest.json";
 static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -593,10 +595,13 @@ fn check_update(app: AppHandle, manual: bool) {
         };
         let mut builder = app.updater_builder();
         if !feed.trim().is_empty() {
-            // 镜像源在前、官方源兜底：updater.check 会按顺序逐个试端点，
-            // 镜像拉不到/数据坏了会自动落到官方 GitHub 源，不再像旧版那样单源失败即报错。
+            // 自定义源最前，其后 Gitee 镜像、GitHub 官方兜底：updater.check 会按顺序逐个试端点，
+            // 前一个拉不到/数据坏了会自动落到下一个源，不再像旧版那样单源失败即报错。
             let mut urls = Vec::new();
             if let Ok(u) = updater_endpoint(&feed).parse() {
+                urls.push(u);
+            }
+            if let Ok(u) = GITEE_UPDATE_ENDPOINT.parse() {
                 urls.push(u);
             }
             if let Ok(u) = DEFAULT_UPDATE_ENDPOINT.parse() {
