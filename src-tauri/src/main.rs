@@ -528,14 +528,62 @@ fn background_loop(app: AppHandle) {
 }
 
 // ---------- 自动更新 ----------
+const DEFAULT_UPDATE_ENDPOINT: &str =
+    "https://github.com/Zevin0319/taige-pet/releases/latest/download/latest.json";
+static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
+
 fn updater_endpoint(feed: &str) -> String {
     // settings.updateFeedUrl 沿用 Electron 版语义：指向含更新文件的目录。
     // Tauri 版在同一目录找 latest.json（Electron 版找 latest.yml），镜像目录可同时放两份。
     let base = feed.trim_end_matches('/');
     format!("{base}/latest.json")
 }
+
+#[derive(Clone, Serialize)]
+struct UpdateProgress {
+    state: String,       // downloading / downloaded / installing / failed / hide
+    percent: Option<u8>, // None 表示总大小未知（不确定进度，前端走条纹动画）
+    version: String,
+    message: String,
+}
+fn upd_progress(app: &AppHandle, state: &str, percent: Option<u8>, version: &str, message: &str) {
+    emit(
+        app,
+        "pet:update",
+        UpdateProgress {
+            state: state.to_string(),
+            percent,
+            version: version.to_string(),
+            message: message.to_string(),
+        },
+    );
+}
+
+// 把 updater 错误归类成用户能看懂的原因（旧版只报一句"检查更新失败"，无从排查）
+fn update_err_reason(e: &tauri_plugin_updater::Error) -> &'static str {
+    use tauri_plugin_updater::Error as UE;
+    match e {
+        UE::Minisign(_) | UE::SignatureUtf8(_) | UE::Base64(_) => "签名校验失败",
+        UE::Reqwest(_) | UE::Network(_) | UE::Io(_) => "网络连接失败",
+        UE::Serialization(_) => "更新数据格式错误",
+        UE::ReleaseNotFound | UE::TargetNotFound(_) | UE::TargetsNotFound(_) => "更新源数据不完整",
+        _ => "未知错误",
+    }
+}
+
 fn check_update(app: AppHandle, manual: bool) {
+    // 自动检查与手动检查不要并发，避免重复下载
+    if UPDATE_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                UPDATE_RUNNING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = ResetGuard;
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
         use tauri_plugin_updater::UpdaterExt;
         let feed = {
@@ -545,8 +593,17 @@ fn check_update(app: AppHandle, manual: bool) {
         };
         let mut builder = app.updater_builder();
         if !feed.trim().is_empty() {
-            if let Ok(url) = updater_endpoint(&feed).parse() {
-                builder = match builder.endpoints(vec![url]) {
+            // 镜像源在前、官方源兜底：updater.check 会按顺序逐个试端点，
+            // 镜像拉不到/数据坏了会自动落到官方 GitHub 源，不再像旧版那样单源失败即报错。
+            let mut urls = Vec::new();
+            if let Ok(u) = updater_endpoint(&feed).parse() {
+                urls.push(u);
+            }
+            if let Ok(u) = DEFAULT_UPDATE_ENDPOINT.parse() {
+                urls.push(u);
+            }
+            if !urls.is_empty() {
+                builder = match builder.endpoints(urls) {
                     Ok(b) => b,
                     Err(_) => app.updater_builder(),
                 };
@@ -554,23 +611,72 @@ fn check_update(app: AppHandle, manual: bool) {
         }
         let updater = match builder.build() {
             Ok(u) => u,
-            Err(_) => {
+            Err(e) => {
                 if manual {
-                    bubble(&app, "检查更新失败，稍后再试");
+                    bubble(&app, &format!("检查更新失败：{}", update_err_reason(&e)));
                 }
                 return;
             }
         };
         match updater.check().await {
             Ok(Some(update)) => {
-                bubble(&app, &format!("发现新版 v{}，正在下载…", update.version));
-                match update.download(|_, _| {}, || {}).await {
+                let version = update.version.clone();
+                bubble(&app, &format!("发现新版 v{version}，正在下载…"));
+                upd_progress(&app, "downloading", Some(0), &version, "");
+                let app_dl = app.clone();
+                let version_dl = version.clone();
+                let mut downloaded_bytes: usize = 0;
+                let mut last_percent: i32 = -1;
+                let mut last_emit: Option<std::time::Instant> = None;
+                let dl_result = update
+                    .download(
+                        move |chunk_len, content_len| {
+                            downloaded_bytes += chunk_len;
+                            match content_len {
+                                Some(total) if total > 0 => {
+                                    let pct =
+                                        ((downloaded_bytes as u64 * 100) / total).min(100) as u8;
+                                    if pct as i32 != last_percent {
+                                        last_percent = pct as i32;
+                                        upd_progress(
+                                            &app_dl,
+                                            "downloading",
+                                            Some(pct),
+                                            &version_dl,
+                                            "",
+                                        );
+                                    }
+                                }
+                                _ => {
+                                    // 总大小未知：节流发不确定进度，前端走滑动条纹。
+                                    // 不做"无进度超时"判定，慢网络不会被误报失败。
+                                    let due = last_emit
+                                        .map(|t| t.elapsed() >= Duration::from_millis(500))
+                                        .unwrap_or(true);
+                                    if due {
+                                        last_emit = Some(std::time::Instant::now());
+                                        upd_progress(
+                                            &app_dl,
+                                            "downloading",
+                                            None,
+                                            &version_dl,
+                                            "",
+                                        );
+                                    }
+                                }
+                            }
+                        },
+                        || {},
+                    )
+                    .await;
+                match dl_result {
                     Ok(bytes) => {
+                        upd_progress(&app, "downloaded", Some(100), &version, "");
                         let yes = app
                             .dialog()
                             .message(format!(
                                 "新版 v{} 已下载好，现在重启太歌完成更新吗？",
-                                update.version
+                                version
                             ))
                             .title("太歌桌面宠物")
                             .kind(MessageDialogKind::Info)
@@ -580,18 +686,29 @@ fn check_update(app: AppHandle, manual: bool) {
                             ))
                             .blocking_show();
                         if yes {
+                            upd_progress(
+                                &app,
+                                "installing",
+                                Some(100),
+                                &version,
+                                "更新完成，重启生效",
+                            );
                             if update.install(bytes).is_ok() {
                                 app.restart();
                             } else {
+                                upd_progress(&app, "failed", None, &version, "安装失败");
                                 bubble(&app, "更新安装失败，稍后再试");
                             }
                         } else {
+                            upd_progress(&app, "hide", None, &version, "");
                             bubble(&app, "好，下次检查更新时再装 🐾");
                         }
                     }
-                    Err(_) => {
+                    Err(e) => {
+                        let reason = update_err_reason(&e);
+                        upd_progress(&app, "failed", None, &version, reason);
                         if manual {
-                            bubble(&app, "检查更新失败，稍后再试");
+                            bubble(&app, &format!("更新下载失败：{reason}"));
                         }
                     }
                 }
@@ -601,9 +718,11 @@ fn check_update(app: AppHandle, manual: bool) {
                     bubble(&app, "已经是最新版啦 🐾");
                 }
             }
-            Err(_) => {
+            Err(e) => {
                 if manual {
-                    bubble(&app, "检查更新失败，稍后再试");
+                    let reason = update_err_reason(&e);
+                    upd_progress(&app, "failed", None, "", reason);
+                    bubble(&app, &format!("检查更新失败：{reason}"));
                 }
             }
         }
