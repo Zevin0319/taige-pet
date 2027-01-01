@@ -1006,7 +1006,8 @@ fn game_set_sound(app: AppHandle, on: bool) {
 #[tauri::command]
 fn game_get_garden(app: AppHandle) -> String {
     let st = app.state::<AppState>();
-    st.inner.lock().unwrap().settings.game_garden.clone()
+    let v = st.inner.lock().unwrap().settings.game_garden.clone();
+    v
 }
 #[tauri::command]
 fn game_save_garden(app: AppHandle, state: String) {
