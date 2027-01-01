@@ -31,6 +31,7 @@ struct Settings {
     game_best_fence: u32,
     game_best_typing: u32,
     game_sound: bool, // 游戏音效开关
+    game_garden: String, // 种菜小花园存档（前端序列化的 JSON 字符串，旧设置无此字段时默认空）
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -49,6 +50,7 @@ impl Default for Settings {
             game_best_fence: 0,
             game_best_typing: 0,
             game_sound: true,
+            game_garden: String::new(),
         }
     }
 }
@@ -722,6 +724,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "game:coffee", "☕ 接咖啡", true, None::<&str>)?,
             &MenuItem::with_id(app, "game:fence", "🐑 跳栅栏", true, None::<&str>)?,
             &MenuItem::with_id(app, "game:typing", "⌨️ 打字大作战", true, None::<&str>)?,
+            &MenuItem::with_id(app, "game:garden", "🌱 种菜小花园", true, None::<&str>)?,
         ],
     )?;
     Menu::with_items(
@@ -895,7 +898,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             save(app);
             apply_new_year(app, true);
         }
-        "game:coffee" | "game:fence" | "game:typing" => {
+        "game:coffee" | "game:fence" | "game:typing" | "game:garden" => {
             note_activity(app);
             open_game(app, id.trim_start_matches("game:"));
         }
@@ -999,6 +1002,19 @@ fn game_set_sound(app: AppHandle, on: bool) {
     g.settings.game_sound = on;
     save_settings(&g.settings);
 }
+// 种菜小花园：存档是前端序列化的 JSON 字符串，整存整取（菜地/金币/地块都按真实时间戳，离线继续生长）
+#[tauri::command]
+fn game_get_garden(app: AppHandle) -> String {
+    let st = app.state::<AppState>();
+    st.inner.lock().unwrap().settings.game_garden.clone()
+}
+#[tauri::command]
+fn game_save_garden(app: AppHandle, state: String) {
+    let st = app.state::<AppState>();
+    let mut g = st.inner.lock().unwrap();
+    g.settings.game_garden = state;
+    save_settings(&g.settings);
+}
 
 fn main() {
     let settings = load_settings();
@@ -1042,7 +1058,9 @@ fn main() {
             pet_ready,
             game_get_scores,
             game_save_score,
-            game_set_sound
+            game_set_sound,
+            game_get_garden,
+            game_save_garden
         ])
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(|app| {

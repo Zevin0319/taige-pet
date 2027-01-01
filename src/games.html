@@ -58,6 +58,7 @@
   <button class="tab" data-g="coffee">☕ 接咖啡</button>
   <button class="tab" data-g="fence">🐑 跳栅栏</button>
   <button class="tab" data-g="typing">⌨️ 打字大作战</button>
+  <button class="tab" data-g="garden">🌱 种菜小花园</button>
 </header>
 <div id="hud">
   <div class="stat"><div class="k">分数</div><div class="v" id="score">0</div></div>
@@ -116,7 +117,7 @@ async function loadStore() {
     if (invoke) { const s = await invoke('game_get_scores'); store.best = { coffee: s.coffee, fence: s.fence, typing: s.typing }; store.sound = s.sound; }
     else { const s = JSON.parse(localStorage.getItem('taige-games') || '{}'); if (s.best) store.best = s.best; if (s.sound !== undefined) store.sound = s.sound; }
   } catch (e) { /* 保持默认 */ }
-  $('best').textContent = store.best[game];
+  if (game !== 'garden') $('best').textContent = store.best[game];
   $('soundBtn').textContent = store.sound ? '🔊' : '🔇';
 }
 function saveBest() {
@@ -152,6 +153,8 @@ const sfx = {
   key: () => tone(1400 + Math.random() * 500, 0.045, 'square', 0.028),
   wrong: () => tone(160, 0.14, 'square', 0.06, 120),
   word: c => { tone(880 + Math.min(c, 15) * 30, 0.13, 'triangle', 0.14); tone(1320 + Math.min(c, 15) * 30, 0.18, 'triangle', 0.11, null, 0.06); },
+  plant: () => { tone(280, 0.13, 'triangle', 0.13, 170); tone(420, 0.1, 'sine', 0.09, null, 0.07); },
+  water: () => { tone(880, 0.22, 'sine', 0.1, 320); tone(990, 0.2, 'sine', 0.08, 380, 0.1); },
   level: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.14, null, i * 0.09)),
   over: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.32, 'triangle', 0.13, null, i * 0.16)),
   click: () => tone(900, 0.06, 'sine', 0.07),
@@ -168,6 +171,9 @@ const META = {
   typing: { name: '⌨️ 打字大作战', img: 'assets/taige.png',
     intro: '单词从天而降，敲键盘把它们打掉！打对连击加速，打错断连击，漏掉扣一条命。',
     tip: '直接敲键盘打单词 · 连击提升倍率 · Esc 暂停' },
+  garden: { name: '🌱 种菜小花园', img: 'assets/taige.png',
+    intro: '太歌的小花园开张！选种子点空地播种，再点一次浇水，作物会自己长大（关掉游戏也在长哦），成熟了点一下收获卖金币，攒钱买贵种子、扩建 4×4 菜地。',
+    tip: '点种子选种 · 点空地播种 · 点秧苗浇水 · 点成熟作物收获 · 进度自动存档' },
 };
 let game = 'coffee', state = 'ready'; // ready | play | pause | over
 let score = 0, lives = 3, level = 1, combo = 0, comboT = 0, maxCombo = 0, elapsed = 0, last = 0;
@@ -177,6 +183,13 @@ const mult = () => 1 + Math.min(4, Math.floor(combo / 8)); // x1..x5
 const LEVEL_AT = g => g === 'typing' ? 120 : g === 'fence' ? 6 : 40; // 每关所需分数/栏数增量基数
 
 function hud() {
+  if (game === 'garden') {
+    $('score').textContent = garden.coins;
+    $('best').textContent = garden.harvested;
+    $('level').textContent = garden.unlocked;
+    $('lives').textContent = '块地';
+    return;
+  }
   $('score').textContent = score;
   $('best').textContent = Math.max(store.best[game], score);
   $('level').textContent = level;
@@ -551,9 +564,231 @@ function typingKey(ch) {
   } else { typing.shake = 5; sfx.wrong(); breakCombo(); }
 }
 
+/* ---------- 种菜小花园：太歌的花园世界 ---------- */
+const CROPS = {
+  carrot:     { name: '胡萝卜', emoji: '🥕', cost: 5,  grow: 20,  sell: 12,  color: '#e07b39' },
+  tomato:     { name: '番茄',   emoji: '🍅', cost: 12, grow: 45,  sell: 30,  color: '#e63946' },
+  strawberry: { name: '草莓',   emoji: '🍓', cost: 25, grow: 90,  sell: 62,  color: '#ff5d7e' },
+  pumpkin:    { name: '南瓜',   emoji: '🎃', cost: 45, grow: 180, sell: 115, color: '#e8a91c' },
+};
+const CROP_KEYS = Object.keys(CROPS);
+const garden = { coins: 30, unlocked: 9, harvested: 0, sel: 'carrot', plots: Array(16).fill(null), act: null, loaded: false };
+const expandCost = () => 40 + (garden.unlocked - 8) * 20; // 下一块地价格：80,100,…（unlocked=9 时 80）
+function gardenSave() {
+  const data = JSON.stringify({ coins: garden.coins, unlocked: garden.unlocked, harvested: garden.harvested, sel: garden.sel, plots: garden.plots });
+  if (invoke) invoke('game_save_garden', { state: data }).catch(() => {});
+  else { try { localStorage.setItem('taige-garden', data); } catch (e) {} }
+}
+async function gardenLoad() {
+  try {
+    let raw = null;
+    if (invoke) raw = await invoke('game_get_garden');
+    else raw = localStorage.getItem('taige-garden');
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (typeof d.coins === 'number') garden.coins = d.coins;
+      if (typeof d.unlocked === 'number') garden.unlocked = Math.max(9, Math.min(16, d.unlocked));
+      if (typeof d.harvested === 'number') garden.harvested = d.harvested;
+      if (CROPS[d.sel]) garden.sel = d.sel;
+      if (Array.isArray(d.plots)) { garden.plots = Array(16).fill(null); d.plots.slice(0, 16).forEach((p, i) => { if (p && CROPS[p.crop]) garden.plots[i] = p; }); }
+    }
+  } catch (e) { /* 保持默认新花园 */ }
+  garden.loaded = true;
+  if (game === 'garden') hud();
+}
+function gardenReset() { /* 持久经营游戏：不清空菜地，只刷新 HUD */ hud(); }
+function gardenLayout() {
+  const cols = garden.unlocked > 9 ? 4 : 3, cell = 54, gap = 8, pitch = cell + gap;
+  const gw = cols * pitch - gap;
+  return { cols, cell, pitch, x0: (W - gw) / 2, y0: 104, rows: cols };
+}
+function plotCenter(i) {
+  const L = gardenLayout();
+  return { x: L.x0 + (i % L.cols) * L.pitch + L.cell / 2, y: L.y0 + Math.floor(i / L.cols) * L.pitch + L.cell / 2 };
+}
+function plotProgress(p, now) {
+  if (!p || !p.wateredAt) return 0;
+  return Math.min(1, (now - p.wateredAt) / (CROPS[p.crop].grow * 1000));
+}
+function gardenScene(t, now) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#a8d8f0'); g.addColorStop(0.45, '#dff2e4'); g.addColorStop(1, '#b9dd9a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(52, 46, 24, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,243,176,.4)'; ctx.beginPath(); ctx.arc(52, 46, 38, 0, 7); ctx.fill();
+  clouds(t * 0.5, 'rgba(255,255,255,.9)');
+  // 标题
+  ctx.fillStyle = '#4a6b35'; ctx.font = 'bold 19px "Microsoft YaHei"'; ctx.textAlign = 'left';
+  ctx.fillText('🌱 太歌的小花园', 108, 44);
+  ctx.font = '12px "Microsoft YaHei"'; ctx.fillStyle = 'rgba(74,107,53,.8)';
+  ctx.fillText('播种 → 浇水 → 等它长大 → 收获卖金币', 108, 66);
+  // 木栅栏
+  const L = gardenLayout();
+  ctx.fillStyle = '#b98a5e'; ctx.fillRect(0, L.y0 - 16, W, 7);
+  ctx.fillStyle = '#a1764e';
+  for (let x = 14; x < W; x += 34) ctx.fillRect(x, L.y0 - 26, 9, 26);
+  // 草地底
+  ctx.fillStyle = '#8fc97e'; ctx.fillRect(0, L.y0 - 9, W, H - L.y0 + 9);
+  ctx.fillStyle = 'rgba(255,255,255,.16)';
+  for (let i = 0; i < 12; i++) ctx.fillRect((i * 89) % W, L.y0 + 12 + (i * 53) % (H - L.y0 - 30), 26, 4);
+  // 菜地格子
+  const total = L.cols * L.cols;
+  for (let i = 0; i < total; i++) {
+    const c = plotCenter(i), x = c.x - L.cell / 2, y = c.y - L.cell / 2;
+    const locked = i >= garden.unlocked;
+    const sg = ctx.createLinearGradient(x, y, x, y + L.cell);
+    sg.addColorStop(0, locked ? '#9a9186' : '#a9714b'); sg.addColorStop(1, locked ? '#857c6f' : '#8a5a33');
+    ctx.fillStyle = sg; rr(x, y, L.cell, L.cell, 10); ctx.fill();
+    ctx.strokeStyle = locked ? 'rgba(90,80,70,.5)' : 'rgba(90,55,25,.55)'; ctx.lineWidth = 2; ctx.stroke();
+    if (locked) {
+      ctx.font = '17px serif'; ctx.textAlign = 'center'; ctx.fillText('🔒', c.x, c.y - 1);
+      ctx.font = 'bold 11px "Microsoft YaHei"'; ctx.fillStyle = '#ffe9a8';
+      ctx.fillText('🪙' + expandCost(), c.x, c.y + 16);
+      continue;
+    }
+    // 垄沟
+    ctx.strokeStyle = 'rgba(70,42,18,.4)'; ctx.lineWidth = 2;
+    for (const dy of [-12, 0, 12]) { ctx.beginPath(); ctx.moveTo(x + 8, c.y + dy); ctx.lineTo(x + L.cell - 8, c.y + dy); ctx.stroke(); }
+    const p = garden.plots[i];
+    if (!p) {
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.font = '13px serif'; ctx.textAlign = 'center';
+      ctx.fillText('·', c.x - 10, c.y + 5); ctx.fillText('·', c.x + 10, c.y + 5);
+      continue;
+    }
+    const crop = CROPS[p.crop], prog = plotProgress(p, now);
+    if (!p.wateredAt) {
+      ctx.font = '15px serif'; ctx.textAlign = 'center'; ctx.fillText('🌰', c.x, c.y + 2);
+      ctx.font = 'bold 10px "Microsoft YaHei"'; ctx.fillStyle = '#bfe0f2';
+      ctx.fillText('💧浇水', c.x, c.y + 17);
+    } else if (prog >= 1) {
+      const bob = Math.sin(t * 3 + i * 1.7) * 2;
+      ctx.save();
+      ctx.shadowColor = 'rgba(244,185,66,.85)'; ctx.shadowBlur = 14;
+      ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.fillText(crop.emoji, c.x, c.y + 8 + bob);
+      ctx.restore();
+      ctx.font = 'bold 10px "Microsoft YaHei"'; ctx.fillStyle = '#ffe9a8';
+      ctx.fillText('✨收获', c.x, c.y + 21);
+    } else {
+      const stage = prog < 0.35 ? '🌱' : prog < 0.75 ? '🌿' : crop.emoji;
+      const size = prog < 0.35 ? 16 : prog < 0.75 ? 22 : 25;
+      ctx.font = size + 'px serif'; ctx.textAlign = 'center'; ctx.fillText(stage, c.x, c.y + 5);
+      // 生长进度条
+      ctx.fillStyle = 'rgba(255,255,255,.55)'; rr(x + 7, y + L.cell - 11, L.cell - 14, 5, 3); ctx.fill();
+      ctx.fillStyle = '#5d9c42'; rr(x + 7, y + L.cell - 11, (L.cell - 14) * prog, 5, 3); ctx.fill();
+    }
+  }
+  // 扩建按钮（3×3 时）
+  if (garden.unlocked === 9) {
+    const bw = 190, bx = (W - bw) / 2, by = L.y0 + 3 * L.pitch + 8;
+    const can = garden.coins >= expandCost();
+    ctx.fillStyle = can ? '#5d9c42' : 'rgba(120,120,120,.65)'; rr(bx, by, bw, 27, 14); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px "Microsoft YaHei"'; ctx.textAlign = 'center';
+    ctx.fillText('➕ 扩建到 4×4 · 🪙' + expandCost(), W / 2, by + 18);
+    garden._expandRect = { x: bx, y: by, w: bw, h: 27 };
+  } else garden._expandRect = null;
+  // 种子商店
+  const sy = H - 58, bw = 112, bh = 46, gap = 8, sx0 = (W - (bw * 4 + gap * 3)) / 2;
+  ctx.fillStyle = 'rgba(255,255,255,.65)'; rr(6, sy - 6, W - 12, bh + 12, 14); ctx.fill();
+  garden._shopRects = {};
+  CROP_KEYS.forEach((k, idx) => {
+    const c = CROPS[k], bx = sx0 + idx * (bw + gap);
+    const sel = garden.sel === k, afford = garden.coins >= c.cost;
+    ctx.fillStyle = sel ? '#fdf6e3' : 'rgba(255,255,255,.85)'; rr(bx, sy, bw, bh, 11); ctx.fill();
+    ctx.strokeStyle = sel ? GRAY : '#e3cfae'; ctx.lineWidth = sel ? 3 : 1.5; ctx.stroke();
+    ctx.font = '19px serif'; ctx.textAlign = 'left'; ctx.fillText(c.emoji, bx + 7, sy + 24);
+    ctx.fillStyle = afford ? '#4a3f35' : '#b09a80'; ctx.font = 'bold 12px "Microsoft YaHei"';
+    ctx.fillText(c.name + ' 🪙' + c.cost, bx + 32, sy + 19);
+    ctx.font = '10.5px "Microsoft YaHei"'; ctx.fillStyle = '#a68d68';
+    ctx.fillText(c.grow + '秒 · 卖' + c.sell, bx + 32, sy + 35);
+    garden._shopRects[k] = { x: bx, y: sy, w: bw, h: bh };
+  });
+  // 太歌本尊（右上角陪种菜，浇水/收获时用干活动画凑到地块边）
+  drawCat(vidCoffee, W - 52, 96 + Math.sin(t * 3.2) * 2, 82, { groundY: 96 });
+  if (garden.act) {
+    const a = garden.act, c = plotCenter(a.i);
+    drawCat(vidTyping, c.x + 44, c.y + 30 + Math.sin(t * 9) * 1.6, 62, { groundY: c.y + 30 });
+    if (a.type === 'water') {
+      ctx.fillStyle = 'rgba(110,180,240,.85)';
+      for (let d = 0; d < 5; d++) { const dx = c.x - 16 + d * 8 + Math.sin(t * 11 + d) * 2, dy = c.y - 26 + ((t * 130 + d * 17) % 30);
+        ctx.beginPath(); ctx.arc(dx, dy, 2.4, 0, 7); ctx.fill(); }
+    }
+  }
+}
+function gardenStep(dt, t) {
+  const now = Date.now();
+  gardenScene(t, now);
+  // 成熟检测（离线/挂机都按真实时间长）
+  garden.plots.forEach((p, i) => {
+    if (p && p.wateredAt && !p.mature && plotProgress(p, now) >= 1) {
+      p.mature = true;
+      const c = plotCenter(i);
+      sparkle(c.x, c.y, '#f4b942');
+      popups.push({ x: c.x, y: c.y - 34, text: CROPS[p.crop].emoji + ' 成熟啦！', life: 1.2, color: '#5d9c42' });
+      sfx.cup(); gardenSave();
+    }
+  });
+  if (garden.act) { garden.act.t -= dt; if (garden.act.t <= 0) garden.act = null; }
+}
+function gardenBuyPlot(x, y) {
+  const cost = expandCost();
+  if (garden.coins >= cost) {
+    garden.coins -= cost; garden.unlocked++;
+    sfx.level(); burst(x, y, 30, ['#8fc97e', '#f4b942', '#ffffff']);
+    popups.push({ x, y: y - 18, text: '新地块 +1 🌱', life: 1.2, color: '#5d9c42', big: true });
+  } else {
+    sfx.wrong();
+    popups.push({ x, y: y - 18, text: '金币不够，还差 ' + (cost - garden.coins), life: 1.2, color: '#c0392b' });
+  }
+  gardenSave(); hud();
+}
+function gardenClick(x, y) {
+  if (!garden.loaded) return;
+  // 商店
+  for (const k of CROP_KEYS) {
+    const r = garden._shopRects && garden._shopRects[k];
+    if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { garden.sel = k; sfx.click(); gardenSave(); return; }
+  }
+  // 扩建（3×3）
+  const er = garden._expandRect;
+  if (er && x >= er.x && x <= er.x + er.w && y >= er.y && y <= er.y + er.h) { gardenBuyPlot(x, er.y); return; }
+  // 地块
+  const L = gardenLayout(), total = L.cols * L.cols;
+  for (let i = 0; i < total; i++) {
+    const c = plotCenter(i);
+    if (Math.abs(x - c.x) > L.cell / 2 + 3 || Math.abs(y - c.y) > L.cell / 2 + 3) continue;
+    if (i >= garden.unlocked) { gardenBuyPlot(c.x, c.y); return; }
+    const p = garden.plots[i], crop = p && CROPS[p.crop];
+    if (!p) {
+      const seed = CROPS[garden.sel];
+      if (garden.coins < seed.cost) { sfx.wrong(); popups.push({ x: c.x, y: c.y - 30, text: '金币不够种' + seed.name, life: 1.1, color: '#c0392b' }); return; }
+      garden.coins -= seed.cost;
+      garden.plots[i] = { crop: garden.sel, plantedAt: Date.now(), wateredAt: 0, mature: false };
+      sfx.plant(); burst(c.x, c.y, 10, ['#a9714b', '#8fc97e']);
+      popups.push({ x: c.x, y: c.y - 30, text: '种下' + seed.name, life: 1, color: '#5d9c42' });
+    } else if (!p.wateredAt) {
+      p.wateredAt = Date.now();
+      garden.act = { type: 'water', i, t: 0.9 };
+      sfx.water(); burst(c.x, c.y - 8, 12, ['#6eb4f0', '#bfe0f2']);
+      popups.push({ x: c.x, y: c.y - 30, text: '浇水啦 💧', life: 1, color: '#3a7ca5' });
+    } else if (!p.mature) {
+      const left = Math.max(1, Math.ceil((crop.grow * 1000 - (Date.now() - p.wateredAt)) / 1000));
+      popups.push({ x: c.x, y: c.y - 30, text: crop.name + '还要 ' + left + ' 秒', life: 1, color: '#7a6753' });
+      sfx.click(); return;
+    } else {
+      garden.coins += crop.sell; garden.harvested++;
+      garden.plots[i] = null;
+      garden.act = { type: 'harvest', i, t: 0.7 };
+      sfx.gold(); burst(c.x, c.y, 26, ['#f4b942', '#ffe9a8', crop.color]);
+      popups.push({ x: c.x, y: c.y - 30, text: '+' + crop.sell + ' 🪙', life: 1.2, color: '#e07b39', big: true });
+    }
+    gardenSave(); hud();
+    return;
+  }
+}
+
 /* ---------- 主循环 ---------- */
-const RESET = { coffee: coffeeReset, fence: fenceReset, typing: typingReset };
-const STEP = { coffee: coffeeStep, fence: fenceStep, typing: typingStep };
+const RESET = { coffee: coffeeReset, fence: fenceReset, typing: typingReset, garden: gardenReset };
+const STEP = { coffee: coffeeStep, fence: fenceStep, typing: typingStep, garden: gardenStep };
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
@@ -568,6 +803,7 @@ function frame(now) {
     // 静止场景做背景（不推进游戏逻辑，避免结算后重复判定）
     if (game === 'coffee') { coffeeScene(t); drawCat(vidCoffee, coffee.x, H - 30 + Math.sin(t * 3.2) * 2.5, 118, { groundY: H - 30 }); }
     else if (game === 'fence') { fenceScene(t, 0); drawCat(vidSheepRun, 96, H - 30, 112, { groundY: H - 30 }); }
+    else if (game === 'garden') { gardenScene(t, Date.now()); }
     else { typingScene(t); drawCat(vidTyping, W / 2, H - 96 + Math.sin(t * 3.4) * 2, 104, { groundY: H - 30 }); drawKeyboard(W / 2, H - 96, null); }
     if (state === 'pause') {
       ctx.fillStyle = 'rgba(74,63,53,.35)'; ctx.fillRect(0, 0, W, H);
@@ -645,6 +881,12 @@ function resetRun() {
 function openGame(g) {
   game = g; state = 'ready';
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  // 花园是经营玩法：HUD 换成金币/收获/地块，隐藏连击条
+  const isG = g === 'garden', ks = document.querySelectorAll('#hud .stat .k');
+  if (ks[0]) ks[0].textContent = isG ? '金币 🪙' : '分数';
+  if (ks[1]) ks[1].textContent = isG ? '总收获' : '最高';
+  if (ks[2]) ks[2].textContent = isG ? '菜地' : '关卡';
+  $('comboWrap').style.display = isG ? 'none' : '';
   $('tip').textContent = META[g].tip;
   $('pauseBtn').textContent = '⏸';
   resetRun(); showOverlay('ready');
@@ -681,6 +923,11 @@ cv.addEventListener('mousemove', e => {
   coffee.tx = Math.max(46, Math.min(W - 46, (e.clientX - r.left) * W / r.width));
 });
 cv.addEventListener('mousedown', () => { mouseDown = true; if (game === 'fence') fenceJump(); });
+cv.addEventListener('click', e => {
+  if (game !== 'garden' || state !== 'play') return;
+  const r = cv.getBoundingClientRect();
+  gardenClick((e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height);
+});
 addEventListener('mouseup', () => mouseDown = false);
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
@@ -699,6 +946,7 @@ addEventListener('blur', () => { keys.clear(); mouseDown = false; if (state === 
 const startParam = new URLSearchParams(location.search).get('game');
 openGame(META[startParam] ? startParam : 'coffee');
 loadStore();
+gardenLoad();
 if (new URLSearchParams(location.search).get('demo')) { // 截图/演示：直接开局并预置画面
   startGame(); combo = 12; comboT = 2; score = 86; level = 3; maxCombo = 12; hud();
   if (game === 'coffee') coffee.items.push(
