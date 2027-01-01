@@ -172,8 +172,8 @@ const META = {
     intro: '单词从天而降，敲键盘把它们打掉！打对连击加速，打错断连击，漏掉扣一条命。',
     tip: '直接敲键盘打单词 · 连击提升倍率 · Esc 暂停' },
   garden: { name: '🌱 种菜小花园', img: 'assets/taige.png',
-    intro: '太歌的小花园开张！选种子点空地播种，再点一次浇水，作物会自己长大（关掉游戏也在长哦），成熟了点一下收获卖金币，攒钱买贵种子、扩建 4×4 菜地。',
-    tip: '点种子选种 · 点空地播种 · 点秧苗浇水 · 点成熟作物收获 · 进度自动存档' },
+    intro: '太歌的小花园开张！种菜攒金币，种花赏满园：商店翻页能买到郁金香、玫瑰、向日葵、薰衣草、牡丹、绣球，花开得慢但卖得贵，盛放时还会飘花瓣。作物关掉游戏也在长哦。',
+    tip: '点种子选种（商店 ‹ › 翻页）· 点空地播种 · 点秧苗浇水 · 点成熟作物收获 · 进度自动存档' },
 };
 let game = 'coffee', state = 'ready'; // ready | play | pause | over
 let score = 0, lives = 3, level = 1, combo = 0, comboT = 0, maxCombo = 0, elapsed = 0, last = 0;
@@ -364,7 +364,7 @@ function coffeeStep(dt, t) {
 /* ---------- 跳栅栏：草原场景 ---------- */
 const fence = { y: 0, vy: 0, fences: [], spawn: 0, passed: 0, squash: 0, dist: 0 };
 function fenceReset() { fence.y = 0; fence.vy = 0; fence.fences = []; fence.spawn = 1.1; fence.passed = 0; fence.squash = 0; fence.dist = 0; }
-function fenceJump() { if (state === 'play' && fence.y === 0) { fence.vy = -760; fence.squash = -0.9; sfx.jump(); } }
+function fenceJump() { if (state === 'play' && fence.y === 0) { fence.vy = -760; fence.squash = -0.9; sfx.jump(); try { vidSheepJump.currentTime = 0; vidSheepJump.play().catch(() => {}); } catch (e) {} } }
 function fenceScene(t, dt) {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#a8d8f0'); g.addColorStop(0.62, '#dff2e4'); g.addColorStop(1, '#cdeabd');
@@ -570,9 +570,33 @@ const CROPS = {
   tomato:     { name: '番茄',   emoji: '🍅', cost: 12, grow: 45,  sell: 30,  color: '#e63946' },
   strawberry: { name: '草莓',   emoji: '🍓', cost: 25, grow: 90,  sell: 62,  color: '#ff5d7e' },
   pumpkin:    { name: '南瓜',   emoji: '🎃', cost: 45, grow: 180, sell: 115, color: '#e8a91c' },
+  /* 花卉：比蔬菜更慢、更贵、卖价更高；flower=1 走专属四阶段花卉渲染，shape 决定盛放造型 */
+  tulip:     { name: '郁金香', emoji: '🌷', cost: 30,  grow: 120, sell: 80,  color: '#ff7d9c', flower: 1, shape: 'emoji',   bud: '#f06a8a' },
+  daisy:     { name: '小雏菊', emoji: '🌼', cost: 38,  grow: 150, sell: 102, color: '#f7c948', flower: 1, shape: 'emoji',   bud: '#eab543' },
+  rose:      { name: '玫瑰',   emoji: '🌹', cost: 48,  grow: 180, sell: 128, color: '#e63946', flower: 1, shape: 'emoji',   bud: '#c22f3d' },
+  sunflower: { name: '向日葵', emoji: '🌻', cost: 60,  grow: 230, sell: 160, color: '#e8a91c', flower: 1, shape: 'emoji',   bud: '#c98f1b' },
+  lavender:  { name: '薰衣草', emoji: '🪻', cost: 75,  grow: 290, sell: 200, color: '#8b6cc9', flower: 1, shape: 'spike',   bud: '#a58bd4' },
+  peony:     { name: '牡丹',   emoji: '🌸', cost: 92,  grow: 350, sell: 246, color: '#f27ba7', flower: 1, shape: 'peony',   bud: '#e75480', petal: '#f9a8c9' },
+  hydrangea: { name: '绣球花', emoji: '💠', cost: 110, grow: 420, sell: 295, color: '#7d9bdb', flower: 1, shape: 'cluster', bud: '#93aede', cluster: ['#7d9bdb', '#a3b8e8', '#c5a3e0', '#e8a3c5', '#8fc1e8'] },
 };
 const CROP_KEYS = Object.keys(CROPS);
-const garden = { coins: 30, unlocked: 9, harvested: 0, sel: 'carrot', plots: Array(16).fill(null), act: null, loaded: false };
+/* 花卉盛放美术图（生成插画抠图，替代 emoji/程序化花头）；未加载完时回退程序化画法 */
+/* 每种花有 A/B 两张不同姿态立绘（-b 为 V4 变体），每块地按种子随机选 */
+const FLOWER_IMG = {}, FLOWER_IMG_B = {};
+for (const k of CROP_KEYS) if (CROPS[k].flower) {
+  const im = new Image(); im.src = 'assets/flowers/flower-' + k + '.png'; FLOWER_IMG[k] = im;
+  const ib = new Image(); ib.src = 'assets/flowers/flower-' + k + '-b.png'; FLOWER_IMG_B[k] = ib;
+}
+/* 确定性伪随机（同一种子同序列，保证同一块地每帧布局不变、不闪烁） */
+function srand(seed) { let s = (seed >>> 0) || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function plotSeed(i, p) { return ((i + 1) * 2654435761 ^ (p && p.plantedAt ? p.plantedAt : 0)) >>> 0; }
+/* 商店分页：蔬菜 1 页 + 花卉 2 页，左右箭头翻页 */
+const SHOP_PAGES = [
+  { label: '🥕 蔬菜园', keys: ['carrot', 'tomato', 'strawberry', 'pumpkin'] },
+  { label: '🌸 花圃',   keys: ['tulip', 'daisy', 'rose', 'sunflower'] },
+  { label: '🌸 花圃',   keys: ['lavender', 'peony', 'hydrangea'] },
+];
+const garden = { coins: 30, unlocked: 9, harvested: 0, sel: 'carrot', plots: Array(16).fill(null), act: null, loaded: false, page: 0, petals: [] };
 const expandCost = () => 40 + (garden.unlocked - 8) * 20; // 下一块地价格：80,100,…（unlocked=9 时 80）
 function gardenSave() {
   const data = JSON.stringify({ coins: garden.coins, unlocked: garden.unlocked, harvested: garden.harvested, sel: garden.sel, plots: garden.plots });
@@ -593,6 +617,8 @@ async function gardenLoad() {
       if (Array.isArray(d.plots)) { garden.plots = Array(16).fill(null); d.plots.slice(0, 16).forEach((p, i) => { if (p && CROPS[p.crop]) garden.plots[i] = p; }); }
     }
   } catch (e) { /* 保持默认新花园 */ }
+  const pi = SHOP_PAGES.findIndex(pg => pg.keys.includes(garden.sel));
+  if (pi >= 0) garden.page = pi;
   garden.loaded = true;
   if (game === 'garden') hud();
 }
@@ -610,6 +636,215 @@ function plotProgress(p, now) {
   if (!p || !p.wateredAt) return 0;
   return Math.min(1, (now - p.wateredAt) / (CROPS[p.crop].grow * 1000));
 }
+/* ---------- 花卉渲染：嫩芽→枝叶→花苞→盛放 四阶段，茎叶程序化、花头按 shape 画 ---------- */
+function drawLeaf(x, y, s, flip) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(flip * s, s); ctx.rotate(-0.45);
+  ctx.fillStyle = '#5d9c42';
+  ctx.beginPath(); ctx.ellipse(6, 0, 7, 3.1, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(50,110,40,.5)'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(12, -1); ctx.stroke();
+  ctx.restore();
+}
+function drawFlowerHead(crop, x, y, r, t, i) {
+  if (crop.shape === 'spike') { // 薰衣草：三根花穗，紫色小苞层层叠上
+    for (const dx of [-7, 0, 7]) {
+      const sway = Math.sin(t * 1.7 + i * 1.3 + dx) * 1.8;
+      ctx.strokeStyle = '#5d9c42'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x + dx * 0.45, y + r + 7);
+      ctx.quadraticCurveTo(x + dx + sway * 0.4, y, x + dx + sway, y - r - 3); ctx.stroke();
+      for (let b = 0; b < 5; b++) {
+        ctx.fillStyle = b % 2 ? crop.bud : crop.color;
+        ctx.beginPath();
+        ctx.ellipse(x + dx + sway * (0.3 + b * 0.16), y - 1 - b * (r * 0.4), 3.5 - b * 0.35, 4.8 - b * 0.45, sway * 0.03, 0, 7);
+        ctx.fill();
+      }
+    }
+    return;
+  }
+  if (crop.shape === 'peony') { // 牡丹：三层粉瓣错落 + 金蕊
+    const cols = [crop.color, crop.petal, '#fbc6da'];
+    for (let ring = 0; ring < 3; ring++) {
+      const rr2 = r * (1 - ring * 0.26), n = 6 - ring, off = ring * 0.52;
+      ctx.fillStyle = cols[ring];
+      for (let p = 0; p < n; p++) {
+        const a = off + p / n * Math.PI * 2;
+        ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * rr2 * 0.46, y + Math.sin(a) * rr2 * 0.46, rr2 * 0.54, rr2 * 0.37, a, 0, 7); ctx.fill();
+      }
+    }
+    ctx.fillStyle = '#f4b942'; ctx.beginPath(); ctx.arc(x, y, r * 0.21, 0, 7); ctx.fill();
+    ctx.fillStyle = '#e07b39';
+    for (let s = 0; s < 5; s++) { const a = s * 1.7 + 0.4; ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 0.13, y + Math.sin(a) * r * 0.13, 1.3, 0, 7); ctx.fill(); }
+    return;
+  }
+  if (crop.shape === 'cluster') { // 绣球：一簇小花球，蓝紫粉混色 + 高光
+    const cols = crop.cluster, offs = [[0, -5], [-6, 0], [6, 0], [-3, 5], [3, 5], [0, 1], [-8, -4], [8, -4], [0, -10]];
+    offs.forEach((o, k) => {
+      const cx2 = x + o[0] * r / 11, cy2 = y + o[1] * r / 11;
+      ctx.fillStyle = cols[k % cols.length];
+      ctx.beginPath(); ctx.arc(cx2, cy2, r * 0.34, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      ctx.beginPath(); ctx.arc(cx2 - r * 0.08, cy2 - r * 0.08, r * 0.1, 0, 7); ctx.fill();
+    });
+    return;
+  }
+  // emoji 花头（郁金香/雏菊/玫瑰/向日葵）
+  ctx.font = Math.round(r * 2.1) + 'px serif'; ctx.textAlign = 'center';
+  ctx.fillText(crop.emoji, x, y + r * 0.74);
+}
+/* 整株贴图分带弯曲绘制：越靠顶部弯得越多、相位越滞后，模拟茎的柔韧摆动而非刚性旋转 */
+function drawPlantBent(img, x, baseY, S, t, pl) {
+  const bands = 7, iw = img.naturalWidth, ih = img.naturalHeight, bh = S / bands;
+  for (let b = 0; b < bands; b++) {
+    const f = b / bands; // 0=图顶 → 1=图底
+    const off = Math.sin(t * pl.fr + pl.ph - (1 - f) * 0.85) * pl.amp * 3.4 * Math.pow(1 - f, 1.6)
+      + Math.tan(pl.tilt) * (1 - f) * S * 0.55;
+    ctx.save();
+    ctx.translate(x + off, baseY - S + f * S);
+    if (pl.mir) ctx.scale(-1, 1);
+    ctx.drawImage(img, 0, f * ih, iw, ih / bands + 1, -S / 2, 0, S, bh + 1.2);
+    ctx.restore();
+  }
+}
+/* 花苞按花种画不同轮廓（不再共用一个苞）：杯形/尖卵/圆球/扁盘/褐心/小穗/球簇 */
+function drawBud(crop, key, x, y, r) {
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.25, x, y, r * 1.25);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, crop.bud); g.addColorStop(1, crop.color);
+  if (key === 'lavender') { // 小穗：紫苞层层叠
+    for (let b = 4; b >= 0; b--) {
+      ctx.fillStyle = b % 2 ? crop.bud : crop.color;
+      ctx.beginPath(); ctx.ellipse(x, y + r * 0.55 - b * r * 0.34, r * (0.42 - b * 0.045), r * 0.3, 0, 0, 7); ctx.fill();
+    }
+    return;
+  }
+  if (key === 'hydrangea') { // 小球簇：蓝紫粉混色小球
+    const offs = [[0, -0.4], [-0.5, 0.05], [0.5, 0.05], [-0.25, 0.45], [0.28, 0.45], [0, 0.1]];
+    offs.forEach((o, k) => {
+      ctx.fillStyle = crop.cluster[k % crop.cluster.length];
+      ctx.beginPath(); ctx.arc(x + o[0] * r, y + o[1] * r, r * 0.42, 0, 7); ctx.fill();
+    });
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.arc(x - r * 0.2, y - r * 0.3, r * 0.14, 0, 7); ctx.fill();
+    return;
+  }
+  if (key === 'sunflower') { // 绿萼尖瓣包着褐心，露一圈金边
+    ctx.fillStyle = '#4e7d32';
+    for (let s = 0; s < 7; s++) {
+      const a = s / 7 * Math.PI * 2;
+      ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * 0.34, r * 0.2, a, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = '#6b4a2b'; ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, 7); ctx.fill();
+    ctx.strokeStyle = crop.color; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, 7); ctx.stroke();
+    return;
+  }
+  if (key === 'daisy') { // 扁圆苞：白瓣边露头 + 花色心
+    ctx.fillStyle = '#fdfdf5';
+    for (let s = 0; s < 8; s++) {
+      const a = s / 8 * Math.PI * 2;
+      ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.42, r * 0.3, r * 0.18, a, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, 7); ctx.fill();
+    return;
+  }
+  // 郁金香=杯形三瓣尖 / 玫瑰=尖卵 / 牡丹=圆球
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  if (key === 'rose') {
+    ctx.moveTo(x, y - r * 1.15);
+    ctx.bezierCurveTo(x + r * 0.85, y - r * 0.5, x + r * 0.7, y + r * 0.55, x, y + r * 0.95);
+    ctx.bezierCurveTo(x - r * 0.7, y + r * 0.55, x - r * 0.85, y - r * 0.5, x, y - r * 1.15);
+  } else if (key === 'peony') {
+    ctx.arc(x, y, r * 0.92, 0, 7);
+  } else {
+    ctx.moveTo(x - r * 0.8, y - r * 0.75);
+    ctx.quadraticCurveTo(x - r * 0.72, y + r * 0.5, x, y + r * 0.95);
+    ctx.quadraticCurveTo(x + r * 0.72, y + r * 0.5, x + r * 0.8, y - r * 0.75);
+    ctx.lineTo(x + r * 0.4, y - r * 0.42); ctx.lineTo(x, y - r * 0.85); ctx.lineTo(x - r * 0.4, y - r * 0.42);
+    ctx.closePath();
+  }
+  ctx.fill();
+  if (key === 'rose' || key === 'peony') { // 瓣纹弧线
+    ctx.strokeStyle = 'rgba(120,20,40,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x - r * 0.1, y - r * 0.15, r * 0.45, 0.6, 2.4); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + r * 0.18, y + r * 0.1, r * 0.34, 0.6, 2.4); ctx.stroke();
+  }
+  ctx.fillStyle = '#5d9c42'; // 绿萼
+  ctx.beginPath(); ctx.ellipse(x, y + r * 0.82, r * 0.6, r * 0.34, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.35, r * 0.18, r * 0.3, -0.4, 0, 7); ctx.fill();
+}
+function drawFlower(crop, c, i, prog, t, mature, seed) {
+  const baseY = c.y + 16, sway = Math.sin(t * 1.8 + i * 1.37) * (1 + prog * 2.4);
+  const stemH = 4 + prog * 24, hx = c.x + sway, hy = baseY - stemH;
+  const fkey = CROP_KEYS.find(k => CROPS[k] === crop);
+  if (mature) { // 盛放：一丛 2~3 株错落（A/B 变体混搭），逐株独立弯曲摇曳
+    const imA = fkey && FLOWER_IMG[fkey], imB = fkey && FLOWER_IMG_B[fkey];
+    const ok = im => im && im.complete && im.naturalWidth;
+    if (ok(imA) || ok(imB)) {
+      const rnd = srand(seed || (i * 977 + 13));
+      const hg = ctx.createRadialGradient(c.x, baseY - 24, 2, c.x, baseY - 24, 30);
+      hg.addColorStop(0, crop.color + '59'); hg.addColorStop(1, crop.color + '00');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(c.x, baseY - 24, 30, 0, 7); ctx.fill();
+      // 花下同色落瓣（静态散落，种子固定）
+      ctx.fillStyle = crop.petal || crop.color;
+      for (let s = 0; s < 5; s++) {
+        const px = c.x + (rnd() - 0.5) * 40, py = baseY + 1 + rnd() * 6, pr = 1.6 + rnd() * 1.7, pa = rnd() * 3.2;
+        ctx.save(); ctx.translate(px, py); ctx.rotate(pa); ctx.globalAlpha = 0.45 + rnd() * 0.3;
+        ctx.beginPath(); ctx.ellipse(0, 0, pr, pr * 0.55, 0, 0, 7); ctx.fill(); ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      // 丛布局：侧株（小、偏、后）先画，主株（大、正、前）后画
+      const plants = [], nSide = rnd() < 0.7 ? 2 : 1;
+      for (let s = 0; s < nSide; s++) {
+        plants.push({ img: (rnd() < 0.5 && ok(imB)) ? imB : imA, S: 40 + rnd() * 10,
+          dx: (nSide === 1 ? (rnd() < 0.5 ? -1 : 1) : (s === 0 ? -1 : 1)) * (11 + rnd() * 6),
+          dy: -1 - rnd() * 2.5, tilt: (rnd() - 0.5) * 0.22, mir: rnd() < 0.5,
+          ph: rnd() * 6.28, amp: 0.7 + rnd() * 0.7, fr: 1.5 + rnd() * 0.5 });
+      }
+      plants.push({ img: (rnd() < 0.5 && ok(imB)) ? imB : imA, S: 58 + rnd() * 5, main: 1,
+        dx: (rnd() - 0.5) * 3, dy: 0, tilt: (rnd() - 0.5) * 0.14, mir: rnd() < 0.5,
+        ph: rnd() * 6.28, amp: 0.9 + rnd() * 0.5, fr: 1.5 + rnd() * 0.4 });
+      for (const pl of plants) {
+        ctx.fillStyle = 'rgba(58,38,18,.20)'; // 株底柔和投影
+        ctx.beginPath(); ctx.ellipse(c.x + pl.dx, baseY + 3 + pl.dy, pl.S * 0.34, 3.4, 0, 0, 7); ctx.fill();
+        const pulse = pl.main ? 1 + Math.sin(t * 2.2 + pl.ph) * 0.03 : 1;
+        drawPlantBent(pl.img, c.x + pl.dx + sway * 0.3, baseY + 4 + pl.dy, pl.S * pulse, t, pl);
+      }
+      return;
+    }
+  }
+  if (prog >= 0.3) { // 茎 + 两片叶
+    ctx.strokeStyle = '#5d9c42'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(c.x, baseY); ctx.quadraticCurveTo(c.x + sway * 0.3, baseY - stemH * 0.6, hx, hy + 4); ctx.stroke();
+    drawLeaf(c.x + sway * 0.2, baseY - stemH * 0.45, 0.85 + prog * 0.4, 1);
+    drawLeaf(c.x + sway * 0.25, baseY - stemH * 0.62, 0.7 + prog * 0.35, -1);
+  }
+  if (prog < 0.32) { // 阶段一：嫩芽
+    ctx.font = Math.round(13 + prog * 24) + 'px serif'; ctx.textAlign = 'center';
+    ctx.fillText('🌱', c.x, c.y + 9);
+    return;
+  }
+  if (prog < 0.68) { // 阶段二：枝叶成型（花苞将出）
+    ctx.font = '20px serif'; ctx.textAlign = 'center';
+    ctx.fillText('🌿', c.x + sway * 0.4, baseY - stemH * 0.4 + 6);
+    ctx.fillStyle = crop.bud; ctx.beginPath(); ctx.arc(hx, hy + 2, 2.6, 0, 7); ctx.fill();
+    return;
+  }
+  if (!mature) { // 阶段三：花苞——按花种不同轮廓（drawBud），随进度膨大
+    const br = 4.2 + (prog - 0.68) / 0.32 * 5.8;
+    drawBud(crop, fkey, hx, hy, br);
+    return;
+  }
+  // 阶段四：盛放——同色光晕 + 美术图整株（茎叶一体），绕根部轻微摇曳 + 呼吸缩放
+  const pulse = 1 + Math.sin(t * 2.2 + i * 1.37) * 0.045;
+  const hg = ctx.createRadialGradient(hx, hy, 2, hx, hy, 27);
+  hg.addColorStop(0, crop.color + '59'); hg.addColorStop(1, crop.color + '00');
+  ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, 27, 0, 7); ctx.fill();
+  ctx.save();
+  ctx.shadowColor = crop.color; ctx.shadowBlur = 12;
+  drawFlowerHead(crop, hx, hy, 11 * pulse, t, i);
+  ctx.restore();
+}
 function gardenScene(t, now) {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#a8d8f0'); g.addColorStop(0.45, '#dff2e4'); g.addColorStop(1, '#b9dd9a');
@@ -619,9 +854,9 @@ function gardenScene(t, now) {
   clouds(t * 0.5, 'rgba(255,255,255,.9)');
   // 标题
   ctx.fillStyle = '#4a6b35'; ctx.font = 'bold 19px "Microsoft YaHei"'; ctx.textAlign = 'left';
-  ctx.fillText('🌱 太歌的小花园', 108, 44);
+  ctx.fillText('🌸 太歌的小花园', 108, 44);
   ctx.font = '12px "Microsoft YaHei"'; ctx.fillStyle = 'rgba(74,107,53,.8)';
-  ctx.fillText('播种 → 浇水 → 等它长大 → 收获卖金币', 108, 66);
+  ctx.fillText('种菜攒金币，种花赏满园 → 浇水后慢慢长大', 108, 66);
   // 木栅栏
   const L = gardenLayout();
   ctx.fillStyle = '#b98a5e'; ctx.fillRect(0, L.y0 - 16, W, 7);
@@ -631,24 +866,74 @@ function gardenScene(t, now) {
   ctx.fillStyle = '#8fc97e'; ctx.fillRect(0, L.y0 - 9, W, H - L.y0 + 9);
   ctx.fillStyle = 'rgba(255,255,255,.16)';
   for (let i = 0; i < 12; i++) ctx.fillRect((i * 89) % W, L.y0 + 12 + (i * 53) % (H - L.y0 - 30), 26, 4);
+  // 草地野花点缀（地块会盖住中间部分，只在边角露出来）
+  const wildCols = ['#ff8fab', '#ffffff', '#f7c948', '#c5a3e0', '#ff7d9c'];
+  for (let i = 0; i < 22; i++) {
+    const wx = (i * 97 + 31) % W, wy = L.y0 + 6 + (i * 61) % (H - L.y0 - 76);
+    ctx.fillStyle = wildCols[i % wildCols.length];
+    for (let p = 0; p < 4; p++) { const a = p * Math.PI / 2 + i; ctx.beginPath(); ctx.arc(wx + Math.cos(a) * 2.4, wy + Math.sin(a) * 2.4, 1.9, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#f4b942'; ctx.beginPath(); ctx.arc(wx, wy, 1.4, 0, 7); ctx.fill();
+  }
+  // 草地点缀：小石子 + 草丛（栅栏下沿与底部草带，种子固定）
+  {
+    const drnd = srand(4242), gridBot = L.y0 + L.rows * L.pitch, bandH = Math.max(6, H - 70 - gridBot);
+    for (let s = 0; s < 26; s++) {
+      const px = 8 + drnd() * (W - 16), py = s < 10 ? L.y0 - 5 + drnd() * 3 : gridBot + 5 + drnd() * bandH;
+      if (drnd() < 0.45) {
+        ctx.fillStyle = 'rgba(215,210,198,.85)';
+        ctx.beginPath(); ctx.ellipse(px, py, 2.2 + drnd() * 1.8, 1.5 + drnd(), 0, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.5)';
+        ctx.beginPath(); ctx.ellipse(px - 0.7, py - 0.6, 1, 0.6, 0, 0, 7); ctx.fill();
+      } else {
+        ctx.strokeStyle = 'rgba(80,145,60,.8)'; ctx.lineWidth = 1.2;
+        for (let b = 0; b < 4; b++) {
+          const bx = px + (b - 1.5) * 2.2;
+          ctx.beginPath(); ctx.moveTo(bx, py);
+          ctx.quadraticCurveTo(bx + (b - 1.5), py - 3.5, bx + (b - 1.5) * 2.2, py - 5.5 - (b % 2)); ctx.stroke();
+        }
+      }
+    }
+  }
   // 菜地格子
   const total = L.cols * L.cols;
   for (let i = 0; i < total; i++) {
     const c = plotCenter(i), x = c.x - L.cell / 2, y = c.y - L.cell / 2;
     const locked = i >= garden.unlocked;
+    const pc0 = garden.plots[i], fbed = !!(pc0 && CROPS[pc0.crop] && CROPS[pc0.crop].flower); // 花坛分区：种花的地块用浅色花坛土
     const sg = ctx.createLinearGradient(x, y, x, y + L.cell);
-    sg.addColorStop(0, locked ? '#9a9186' : '#a9714b'); sg.addColorStop(1, locked ? '#857c6f' : '#8a5a33');
+    sg.addColorStop(0, locked ? '#9a9186' : fbed ? '#c59a68' : '#a9714b');
+    sg.addColorStop(1, locked ? '#857c6f' : fbed ? '#a1763f' : '#8a5a33');
     ctx.fillStyle = sg; rr(x, y, L.cell, L.cell, 10); ctx.fill();
-    ctx.strokeStyle = locked ? 'rgba(90,80,70,.5)' : 'rgba(90,55,25,.55)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = locked ? 'rgba(90,80,70,.5)' : fbed ? 'rgba(146,104,52,.6)' : 'rgba(90,55,25,.55)'; ctx.lineWidth = 2; ctx.stroke();
+    { // 土纹：种子固定的深浅斑点 + 土块上沿探出的小草叶
+      const trnd = srand(i * 131 + 7);
+      ctx.fillStyle = 'rgba(60,35,15,.13)';
+      for (let s = 0; s < 9; s++) { ctx.beginPath(); ctx.arc(x + 6 + trnd() * (L.cell - 12), y + 6 + trnd() * (L.cell - 12), 0.8 + trnd() * 1.3, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,235,200,.10)';
+      for (let s = 0; s < 5; s++) { ctx.beginPath(); ctx.arc(x + 6 + trnd() * (L.cell - 12), y + 6 + trnd() * (L.cell - 12), 0.7 + trnd() * 1.1, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = 'rgba(70,130,55,.75)'; ctx.lineWidth = 1.3;
+      for (const gx of [x + 5, x + L.cell - 6]) for (let b = 0; b < 3; b++) {
+        const bx = gx + (b - 1) * 2.6;
+        ctx.beginPath(); ctx.moveTo(bx, y + 3);
+        ctx.quadraticCurveTo(bx + (b - 1) * 1.6, y - 2, bx + (b - 1) * 3.2, y - 4.5 - (b % 2) * 1.6); ctx.stroke();
+      }
+    }
     if (locked) {
       ctx.font = '17px serif'; ctx.textAlign = 'center'; ctx.fillText('🔒', c.x, c.y - 1);
       ctx.font = 'bold 11px "Microsoft YaHei"'; ctx.fillStyle = '#ffe9a8';
       ctx.fillText('🪙' + expandCost(), c.x, c.y + 16);
       continue;
     }
-    // 垄沟
-    ctx.strokeStyle = 'rgba(70,42,18,.4)'; ctx.lineWidth = 2;
-    for (const dy of [-12, 0, 12]) { ctx.beginPath(); ctx.moveTo(x + 8, c.y + dy); ctx.lineTo(x + L.cell - 8, c.y + dy); ctx.stroke(); }
+    if (fbed) { // 花坛：花色微染 + 小白石点边
+      ctx.fillStyle = CROPS[pc0.crop].color + '26'; rr(x + 3, y + 3, L.cell - 6, L.cell - 6, 8); ctx.fill();
+      ctx.fillStyle = 'rgba(255,250,238,.75)';
+      for (const [dx, dy] of [[8, 8], [L.cell - 8, 8], [8, L.cell - 8], [L.cell - 8, L.cell - 8], [L.cell / 2, 7]]) {
+        ctx.beginPath(); ctx.arc(x + dx, y + dy, 1.8, 0, 7); ctx.fill();
+      }
+    } else { // 菜地垄沟
+      ctx.strokeStyle = 'rgba(70,42,18,.4)'; ctx.lineWidth = 2;
+      for (const dy of [-12, 0, 12]) { ctx.beginPath(); ctx.moveTo(x + 8, c.y + dy); ctx.lineTo(x + L.cell - 8, c.y + dy); ctx.stroke(); }
+    }
     const p = garden.plots[i];
     if (!p) {
       ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.font = '13px serif'; ctx.textAlign = 'center';
@@ -657,9 +942,18 @@ function gardenScene(t, now) {
     }
     const crop = CROPS[p.crop], prog = plotProgress(p, now);
     if (!p.wateredAt) {
-      ctx.font = '15px serif'; ctx.textAlign = 'center'; ctx.fillText('🌰', c.x, c.y + 2);
+      ctx.font = '15px serif'; ctx.textAlign = 'center'; ctx.fillText(crop.flower ? '🌸' : '🌰', c.x, c.y + 2);
       ctx.font = 'bold 10px "Microsoft YaHei"'; ctx.fillStyle = '#bfe0f2';
       ctx.fillText('💧浇水', c.x, c.y + 17);
+    } else if (crop.flower) {
+      drawFlower(crop, c, i, prog, t, !!p.mature, plotSeed(i, p));
+      if (p.mature) {
+        ctx.font = 'bold 10px "Microsoft YaHei"'; ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center';
+        ctx.fillText('✨收获', c.x, c.y + 21);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,.55)'; rr(x + 7, y + L.cell - 11, L.cell - 14, 5, 3); ctx.fill();
+        ctx.fillStyle = crop.color; rr(x + 7, y + L.cell - 11, (L.cell - 14) * prog, 5, 3); ctx.fill();
+      }
     } else if (prog >= 1) {
       const bob = Math.sin(t * 3 + i * 1.7) * 2;
       ctx.save();
@@ -677,6 +971,19 @@ function gardenScene(t, now) {
       ctx.fillStyle = '#5d9c42'; rr(x + 7, y + L.cell - 11, (L.cell - 14) * prog, 5, 3); ctx.fill();
     }
   }
+  // 柔和阳光：左上来的暖光罩，让整片园子光感统一
+  const lg = ctx.createRadialGradient(W * 0.22, L.y0 - 30, 30, W * 0.22, L.y0 - 30, W * 0.85);
+  lg.addColorStop(0, 'rgba(255,246,200,.13)'); lg.addColorStop(1, 'rgba(255,246,200,0)');
+  ctx.fillStyle = lg; ctx.fillRect(0, L.y0 - 9, W, H - L.y0 + 9);
+  // 盛放花朵飘落的花瓣（带旋转与淡出）
+  for (const pt of garden.petals) {
+    ctx.save(); ctx.translate(pt.x, pt.y); ctx.rotate(pt.rot);
+    ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
+    ctx.fillStyle = pt.color;
+    ctx.beginPath(); ctx.ellipse(0, 0, pt.r, pt.r * 0.55, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
   // 扩建按钮（3×3 时）
   if (garden.unlocked === 9) {
     const bw = 190, bx = (W - bw) / 2, by = L.y0 + 3 * L.pitch + 8;
@@ -686,20 +993,39 @@ function gardenScene(t, now) {
     ctx.fillText('➕ 扩建到 4×4 · 🪙' + expandCost(), W / 2, by + 18);
     garden._expandRect = { x: bx, y: by, w: bw, h: 27 };
   } else garden._expandRect = null;
-  // 种子商店
-  const sy = H - 58, bw = 112, bh = 46, gap = 8, sx0 = (W - (bw * 4 + gap * 3)) / 2;
+  // 种子商店（分页：蔬菜 / 花卉×2，左右箭头翻页）
+  const sy = H - 58, bw = 100, bh = 46, gap = 6, sx0 = (W - (bw * 4 + gap * 3)) / 2;
   ctx.fillStyle = 'rgba(255,255,255,.65)'; rr(6, sy - 6, W - 12, bh + 12, 14); ctx.fill();
+  const shopPage = SHOP_PAGES[garden.page];
+  // 页签标签 + 页码点（面板上方小字）
+  ctx.fillStyle = '#7a6753'; ctx.font = 'bold 11px "Microsoft YaHei"'; ctx.textAlign = 'left';
+  ctx.fillText('🛒 种子店 · ' + shopPage.label, 14, sy - 11);
+  for (let d = 0; d < SHOP_PAGES.length; d++) {
+    ctx.fillStyle = d === garden.page ? '#e07b39' : 'rgba(122,103,83,.35)';
+    ctx.beginPath(); ctx.arc(W - 44 + d * 13, sy - 14, 3.2, 0, 7); ctx.fill();
+  }
+  // 翻页箭头
+  garden._pageRects = { prev: { x: 9, y: sy + 7, w: 21, h: 32 }, next: { x: W - 30, y: sy + 7, w: 21, h: 32 } };
+  for (const side of ['prev', 'next']) {
+    const r = garden._pageRects[side];
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; rr(r.x, r.y, r.w, r.h, 9); ctx.fill();
+    ctx.strokeStyle = '#e3cfae'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#7a6753'; ctx.font = 'bold 13px "Microsoft YaHei"'; ctx.textAlign = 'center';
+    ctx.fillText(side === 'prev' ? '‹' : '›', r.x + r.w / 2, r.y + 21);
+  }
   garden._shopRects = {};
-  CROP_KEYS.forEach((k, idx) => {
+  shopPage.keys.forEach((k, idx) => {
     const c = CROPS[k], bx = sx0 + idx * (bw + gap);
     const sel = garden.sel === k, afford = garden.coins >= c.cost;
     ctx.fillStyle = sel ? '#fdf6e3' : 'rgba(255,255,255,.85)'; rr(bx, sy, bw, bh, 11); ctx.fill();
-    ctx.strokeStyle = sel ? GRAY : '#e3cfae'; ctx.lineWidth = sel ? 3 : 1.5; ctx.stroke();
-    ctx.font = '19px serif'; ctx.textAlign = 'left'; ctx.fillText(c.emoji, bx + 7, sy + 24);
-    ctx.fillStyle = afford ? '#4a3f35' : '#b09a80'; ctx.font = 'bold 12px "Microsoft YaHei"';
-    ctx.fillText(c.name + ' 🪙' + c.cost, bx + 32, sy + 19);
-    ctx.font = '10.5px "Microsoft YaHei"'; ctx.fillStyle = '#a68d68';
-    ctx.fillText(c.grow + '秒 · 卖' + c.sell, bx + 32, sy + 35);
+    ctx.strokeStyle = sel ? (c.flower ? c.color : GRAY) : '#e3cfae'; ctx.lineWidth = sel ? 3 : 1.5; ctx.stroke();
+    ctx.font = '19px serif'; ctx.textAlign = 'left'; ctx.fillText(c.emoji, bx + 5, sy + 24);
+    ctx.fillStyle = afford ? '#4a3f35' : '#b09a80'; ctx.font = 'bold 11px "Microsoft YaHei"';
+    ctx.fillText(c.name, bx + 29, sy + 18);
+    ctx.font = '10.5px "Microsoft YaHei"'; ctx.fillStyle = afford ? '#a68d68' : '#c4ab8a';
+    ctx.fillText('🪙' + c.cost + ' · 卖' + c.sell, bx + 29, sy + 33);
+    ctx.fillStyle = '#bfa888'; ctx.font = '9.5px "Microsoft YaHei"';
+    ctx.fillText(c.grow + '秒', bx + 5, sy + 40);
     garden._shopRects[k] = { x: bx, y: sy, w: bw, h: bh };
   });
   // 太歌本尊（右上角陪种菜，浇水/收获时用干活动画凑到地块边）
@@ -728,6 +1054,21 @@ function gardenStep(dt, t) {
     }
   });
   if (garden.act) { garden.act.t -= dt; if (garden.act.t <= 0) garden.act = null; }
+  // 盛放的花随机飘花瓣，慢慢旋转下落
+  garden.plots.forEach((p, i) => {
+    if (p && p.mature && CROPS[p.crop].flower && Math.random() < dt * 0.8) {
+      const c = plotCenter(i);
+      garden.petals.push({ x: c.x + (Math.random() - 0.5) * 24, y: c.y - 12 + Math.random() * 8,
+        vx: -4 - Math.random() * 7, vy: 5 + Math.random() * 7, rot: Math.random() * 6.28,
+        vr: (Math.random() - 0.5) * 2.6, r: 2.1 + Math.random() * 2.2, color: CROPS[p.crop].color, life: 1 });
+    }
+  });
+  garden.petals = garden.petals.filter(pt => pt.life > 0);
+  for (const pt of garden.petals) {
+    pt.life -= dt * 0.42; pt.x += pt.vx * dt + Math.sin(pt.life * 5 + pt.rot) * 0.35;
+    pt.y += pt.vy * dt; pt.rot += pt.vr * dt;
+  }
+  if (garden.petals.length > 90) garden.petals.splice(0, garden.petals.length - 90);
 }
 function gardenBuyPlot(x, y) {
   const cost = expandCost();
@@ -743,8 +1084,19 @@ function gardenBuyPlot(x, y) {
 }
 function gardenClick(x, y) {
   if (!garden.loaded) return;
-  // 商店
-  for (const k of CROP_KEYS) {
+  // 商店翻页
+  const pr = garden._pageRects;
+  if (pr) {
+    for (const side of ['prev', 'next']) {
+      const r = pr[side];
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        garden.page = (garden.page + (side === 'next' ? 1 : SHOP_PAGES.length - 1)) % SHOP_PAGES.length;
+        sfx.click(); return;
+      }
+    }
+  }
+  // 商店（当前页）
+  for (const k of SHOP_PAGES[garden.page].keys) {
     const r = garden._shopRects && garden._shopRects[k];
     if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) { garden.sel = k; sfx.click(); gardenSave(); return; }
   }

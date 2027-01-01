@@ -26,7 +26,7 @@ struct Settings {
     y: Option<i32>,
     update_feed_url: String,
     new_year_skin: String, // auto / on / off
-    skin: String,          // default / sheep（2.0 新增，旧设置无此字段时默认 default）
+    skin: String,          // default / sheep / florist（旧设置无此字段时默认 default）
     game_best_coffee: u32, // 游戏区最高分（持久化到 settings.json）
     game_best_fence: u32,
     game_best_typing: u32,
@@ -447,6 +447,68 @@ fn wander(app: &AppHandle) {
     });
 }
 
+// ---------- 鼠标互动：轮询全局光标位置，只发归一化坐标给前端做反应 ----------
+// 隐私：只读光标相对宠物窗口的位置，不记录轨迹、不上传；事件仅在位置/状态变化时发。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CursorPayload {
+    x: f64,      // 相对窗口宽（0~1 在窗内，可为负/大于 1）
+    y: f64,      // 相对窗口高
+    inside: bool, // 光标在窗口内
+    near: bool,   // 光标在窗口周边 60% 边距内
+}
+
+#[cfg(windows)]
+fn cursor_pos() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    Some((p.x, p.y))
+}
+#[cfg(not(windows))]
+fn cursor_pos() -> Option<(i32, i32)> {
+    None
+}
+
+fn cursor_loop(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut last: Option<(f64, f64, bool, bool)> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(120));
+            let win = match app.get_webview_window("main") {
+                Some(w) => w,
+                None => continue,
+            };
+            let (pos, size) = match (win.outer_position(), win.outer_size()) {
+                (Ok(p), Ok(s)) => (p, s),
+                _ => continue,
+            };
+            let (cx, cy) = match cursor_pos() {
+                Some(v) => v,
+                None => continue,
+            };
+            if size.width == 0 || size.height == 0 {
+                continue;
+            }
+            let x = (cx - pos.x) as f64 / size.width as f64;
+            let y = (cy - pos.y) as f64 / size.height as f64;
+            let inside = (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y);
+            let near = (-0.6..=1.6).contains(&x) && (-0.6..=1.6).contains(&y);
+            let changed = match last {
+                None => near || inside,
+                Some((lx, ly, li, ln)) => {
+                    li != inside || ln != near || (x - lx).abs() > 0.03 || (y - ly).abs() > 0.03
+                }
+            };
+            if changed {
+                last = Some((x, y, inside, near));
+                emit(&app, "pet:cursor", CursorPayload { x, y, inside, near });
+            }
+        }
+    });
+}
+
 fn background_loop(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last_tick_20s = now_ms();
@@ -535,9 +597,14 @@ const DEFAULT_UPDATE_ENDPOINT: &str =
 static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
 
 fn updater_endpoint(feed: &str) -> String {
-    // settings.updateFeedUrl 沿用 Electron 版语义：指向含更新文件的目录。
-    // Tauri 版在同一目录找 latest.json（Electron 版找 latest.yml），镜像目录可同时放两份。
-    let base = feed.trim_end_matches('/');
+    // settings.updateFeedUrl 两种填法都认：
+    // 1) 完整文件地址（已以 .json 结尾，如 Gitee raw 的 .../latest.json）——原样使用，不再拼；
+    // 2) 目录地址（Electron 版语义，指向含更新文件的目录）——在其下找 latest.json。
+    let f = feed.trim();
+    if f.ends_with(".json") {
+        return f.to_string();
+    }
+    let base = f.trim_end_matches('/');
     format!("{base}/latest.json")
 }
 
@@ -819,8 +886,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "皮肤",
         true,
         &[
-            &CheckMenuItem::with_id(app, "skin:default", "牛马上班", true, s.skin != "sheep", None::<&str>)?,
-            &CheckMenuItem::with_id(app, "skin:sheep", "春节羊 🐑", true, s.skin == "sheep", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin:default", "牛马上班", true, s.skin == "default" && s.new_year_skin != "on", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin:sheep", "春节羊 🐑", true, s.skin == "sheep" && s.new_year_skin != "on", None::<&str>)?,
+            &CheckMenuItem::with_id(app, "skin:florist", "采花匠 🌸", true, s.skin == "florist" && s.new_year_skin != "on", None::<&str>)?,
             &CheckMenuItem::with_id(app, "skin:newyear", "限定新年 🎆", true, s.new_year_skin == "on", None::<&str>)?,
         ],
     )?;
@@ -1003,8 +1071,8 @@ fn on_menu(app: &AppHandle, id: &str) {
             save(app);
             apply_new_year(app, v != "off");
         }
-        "skin:default" | "skin:sheep" => {
-            // 牛马上班 / 春节羊：独立皮肤，关掉限定新年叠加
+        "skin:default" | "skin:sheep" | "skin:florist" => {
+            // 牛马上班 / 春节羊 / 采花匠：独立皮肤，关掉限定新年叠加
             let v = id.trim_start_matches("skin:");
             {
                 let mut g = state.inner.lock().unwrap();
@@ -1014,7 +1082,11 @@ fn on_menu(app: &AppHandle, id: &str) {
             save(app);
             emit(app, "pet:skin", v.to_string());
             apply_new_year(app, false);
-            bubble(app, if v == "sheep" { "咩~ 春节羊上线 🐑" } else { "牛马上班，继续敲键盘 🐾" });
+            bubble(app, match v {
+                "sheep" => "咩~ 春节羊上线 🐑",
+                "florist" => "采花匠上线，今天的花开了吗 🌸",
+                _ => "牛马上班，继续敲键盘 🐾",
+            });
         }
         "skin:newyear" => {
             // 限定新年：原版红围巾小红帽福袋（无羊元素）
@@ -1232,6 +1304,7 @@ fn main() {
             }
             hook::start();
             background_loop(handle.clone());
+            cursor_loop(handle.clone());
             schedule_updates(handle);
             Ok(())
         })

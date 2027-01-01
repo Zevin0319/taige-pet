@@ -17,6 +17,14 @@
     display: flex; align-items: center; justify-content: center;
     transition: opacity 0.8s ease, filter 0.8s ease;
   }
+  /* 鼠标互动层：只是容器，反应一律播真实动画片段，不再做整图位移/倾斜/放大变换 */
+  #petwrap {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* 探头看片段按光标所在侧镜像（片段本身向右探头） */
+  video.flip { transform: scaleX(-1); }
+  #florist { animation: sheepBob 2.6s ease-in-out infinite; }
   #stage.resting { opacity: 1; filter: none; } /* 趴睡动画本身已表达休息，不再变暗 */
   video, img {
     width: 100%; height: 100%;
@@ -25,10 +33,9 @@
     -webkit-user-drag: none;
   }
   #fallback { display: none; }
-  /* 绵羊皮肤静态占位：呼吸浮动；新年烟花为深色卡片式呈现（保留烟花不抠图） */
+  /* 绵羊皮肤静态占位：呼吸浮动 */
   @keyframes sheepBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2.5%); } }
   #sheep { animation: sheepBob 2.6s ease-in-out infinite; }
-  video.card { border-radius: 18px; box-shadow: 0 6px 24px rgba(0,0,40,0.45); }
   @keyframes bounce {
     0% { transform: translateY(0) scale(1); }
     35% { transform: translateY(-7%) scale(1.03); }
@@ -98,9 +105,12 @@
 </head>
 <body>
   <div id="stage">
-    <video id="pet" src="assets/idle.webm" autoplay loop muted playsinline></video>
-    <img id="fallback" src="assets/taige.png" alt="太歌">
-    <img id="sheep" src="assets/sheep/sheep.png" alt="绵羊太歌" style="display:none">
+    <div id="petwrap">
+      <video id="pet" src="assets/idle.webm" autoplay loop muted playsinline></video>
+      <img id="fallback" src="assets/taige.png" alt="太歌">
+      <img id="sheep" src="assets/sheep/sheep.png" alt="绵羊太歌" style="display:none">
+      <img id="florist" src="assets/florist.png" alt="采花匠太歌" style="display:none">
+    </div>
   </div>
   <div id="zzz"><span>z</span><span>z</span><span>Z</span></div>
   <div id="bubble"></div>
@@ -126,6 +136,7 @@
       onBubble: (cb) => listen('pet:bubble', (e) => cb(e.payload)),
       onUpdate: (cb) => listen('pet:update', (e) => cb(e.payload)),
       onSkin: (cb) => listen('pet:skin', (e) => cb(e.payload)),
+      onCursor: (cb) => listen('pet:cursor', (e) => cb(e.payload)),
     };
     // 监听就绪后通知后端发新年皮肤状态/问候气泡（对应 Electron 版 did-finish-load）
     setTimeout(() => invoke('pet_ready'), 300);
@@ -150,6 +161,11 @@
     waking: 'assets/waking.webm',
     making: 'assets/making.webm',
     newyear: 'assets/newyear.webm',
+    festive: 'assets/newyear-festive.webm', // 限定新年·打字跟随：摇小灯笼（无键盘，节庆循环）
+    floristPick: 'assets/florist-pick.webm', // 采花匠·打字跟随：采花循环
+    cursorPeek: 'assets/cursor-peek.webm', // 鼠标互动·探头看（真实动画，向右探头，左侧用镜像）
+    cursorWiggle: 'assets/cursor-wiggle.webm', // 鼠标互动·抖耳小跳（真实动画）
+    cursorReach: 'assets/cursor-reach.webm', // 鼠标互动·伸爪够（真实动画，粉肉垫对镜头）
     fireworks: 'assets/sheep-newyear-fireworks.webm', // 绵羊新年版·放烟花（深色卡片）
   };
 
@@ -160,12 +176,18 @@
   let oneShotTimer = null;
   let coffeeFlip = false; // 喝咖啡动作新老轮换标记
   let newYear = false;   // 新年皮肤（主进程判定：跨年自动/菜单手动）
-  let skin = 'default';  // 皮肤：default / sheep（右键菜单切换）
+  let skin = 'default';  // 皮肤：default / sheep / florist（右键菜单切换）
   const sheepImg = document.getElementById('sheep');
+  const floristImg = document.getElementById('florist');
   // 绵羊动画素材（assets/sheep/，见该目录 README）：补齐后把 null 改为路径即启用
   const SHEEP_CLIPS = { idle:'assets/sheep/sheep-graze.webm', graze:'assets/sheep/sheep-graze.webm', jump:'assets/sheep/sheep-jump.webm', sleep:'assets/sheep/sheep-sleep.webm', wave:'assets/sheep/sheep-wave.webm', working:'assets/sheep/sheep-working.webm', making:'assets/sheep/sheep-making.webm' };
-  const SHEEP_MAP = { idle:'idle', idleRich:'wave', coffee:'graze', celebrate:'jump', waking:'wave', making:'making', working:'working', sleep:'sleep' };
+  // 跟随打字 working 在羊皮肤映射到 graze（吃草）：羊不敲键盘
+  const SHEEP_MAP = { idle:'idle', idleRich:'wave', coffee:'graze', celebrate:'jump', waking:'wave', making:'making', working:'graze', sleep:'sleep' };
   function sheepMode() { return skin === 'sheep' && !newYear; } // 新年期间统一绵羊新年版烟花
+  // 采花匠皮肤：静态形象图（florist.png）+ 采花循环；'IMG' = 显示静态形象图
+  const FLORIST_CLIPS = { pick: 'assets/florist-pick.webm' };
+  const FLORIST_MAP = { idle:'IMG', idleRich:'pick', working:'pick', celebrate:'pick', coffee:'pick', waking:'IMG', making:'pick', sleep:'IMG', stretch:'pick', yawn:'pick' };
+  function floristMode() { return skin === 'florist' && !newYear; }
 
   function baseClip() {
     if (typing) return 'working';
@@ -173,11 +195,33 @@
     return newYear ? 'newyear' : 'idle'; // 限定新年 = 原版红围巾挥爪肉垫（无羊元素）
   }
 
+  // 按当前皮肤解析动作素材：每套皮肤有自己的动作表，互不串味
+  // 返回 {src} 播视频，或 {img:'florist'} 显示静态形象图
+  function clipFor(name) {
+    if (sheepMode() && SHEEP_MAP[name]) return { src: SHEEP_CLIPS[SHEEP_MAP[name]] };
+    if (floristMode() && FLORIST_MAP[name]) {
+      const m = FLORIST_MAP[name];
+      return m === 'IMG' ? { img: 'florist' } : { src: FLORIST_CLIPS[m] };
+    }
+    if (newYear && name === 'working') return { src: CLIPS.festive }; // 限定新年打字：摇灯笼，不敲键盘
+    return { src: CLIPS[name] };
+  }
+
   function showClip(name, loop) {
-    video.classList.toggle('card', name === 'fireworks');
+    const target = clipFor(name);
+    if (target.img) { // 静态形象图皮肤（采花匠待机/休息）
+      video.pause();
+      video.style.display = 'none';
+      sheepImg.style.display = 'none';
+      floristImg.style.display = 'block';
+      return;
+    }
+    floristImg.style.display = 'none';
+    sheepImg.style.display = 'none';
+    video.style.display = '';
     video.loop = loop;
     video.playbackRate = 1;
-    const src = (sheepMode() && SHEEP_MAP[name]) ? SHEEP_CLIPS[SHEEP_MAP[name]] : CLIPS[name];
+    const src = target.src;
     if (!video.src.endsWith(src)) video.src = src;
     video.currentTime = 0;
     const p = video.play();
@@ -185,18 +229,10 @@
   }
 
   function applyBase() {
-    if (sheepMode()) { // 春节羊：6 动画已接入
-      sheepImg.style.display = 'none'; video.style.display = '';
-      oneShot = null; clearTimeout(oneShotTimer); video.onended = null;
-      stage.classList.toggle('resting', resting && !typing);
-      zzz.classList.toggle('show', resting && !typing);
-      showClip(baseClip(), true);
-      return;
-    }
-    sheepImg.style.display = 'none'; video.style.display = '';
     oneShot = null;
     clearTimeout(oneShotTimer);
     video.onended = null;
+    video.classList.remove('flip'); // 探头看的镜像只在该片段期间生效
     stage.classList.toggle('resting', resting && !typing);
     zzz.classList.toggle('show', resting && !typing);
     showClip(baseClip(), true);
@@ -207,7 +243,6 @@
     if (typing) return; // 打字优先级最高
     oneShot = name;
     clearTimeout(oneShotTimer);
-    if (name === 'fireworks') { sheepImg.style.display = 'none'; video.style.display = ''; }
     showClip(name, false);
     const back = () => { if (oneShot === name) applyBase(); };
     video.onended = back;
@@ -356,6 +391,69 @@
       if (!typing && !resting && !oneShot) applyBase();
       if (newYear) confettiBurst();
     });
+    if (window.pet.onCursor) window.pet.onCursor(onCursorMove);
+  }
+
+  // —— 鼠标互动：主进程只发光标相对窗口的归一化坐标，这边触发真实动画片段 ——
+  // 不再做整图位移/倾斜/放大：靠近播「探头看」、划过播「抖耳小跳」、停头上播「伸爪够」
+  // 不抢焦点、不拦截事件；跟随打字/休息/拖动/已有一次性动作时不触发（cursorBusy 原规则）
+  // 片段只有牛马上班版形象，羊/采花匠/新年皮肤期间不触发，避免形象串味
+  let lastCursorPos = null;   // 上一帧光标位置（归一化）
+  let sweepAcc = 0;           // 光标在身上划过的累计距离
+  let lastWiggleAt = 0;
+  let headDwellSince = 0;     // 光标停在头上不动的起始时刻
+  let reachCooldownUntil = 0;
+  let peekCooldownUntil = 0;  // 探头看冷却：同一侧别反复重播
+  let lastPeekSide = null;
+  function cursorBusy() { return typing || resting || !!oneShot || dragging || !!down; }
+  function cursorClipsOk() { return !sheepMode() && !floristMode() && !newYear; }
+  function triggerPeek(side) { // 探头看向光标那侧（片段向右探头，左侧镜像）
+    video.classList.toggle('flip', side === 'left');
+    playOnce('cursorPeek', 6000);
+  }
+  function triggerWiggle() { playOnce('cursorWiggle', 5000); } // 抖耳小跳片段
+  function triggerReach() { // 伸爪够片段
+    playOnce('cursorReach', 6000);
+    showBubble('抓到你啦 🐾', 1600);
+  }
+  function onCursorMove(p) {
+    const now = Date.now();
+    if (!p || !p.near || cursorBusy() || !cursorClipsOk()) {
+      headDwellSince = 0; sweepAcc = 0; lastCursorPos = null;
+      return;
+    }
+    if (!p.inside) {
+      // 1) 靠近（在窗口外圈）：探头看向光标所在侧；换侧或冷却结束才重播
+      headDwellSince = 0; sweepAcc = 0; lastCursorPos = { x: p.x, y: p.y };
+      const side = p.x < 0.5 ? 'left' : 'right';
+      if ((side !== lastPeekSide || now >= peekCooldownUntil) && now >= peekCooldownUntil) {
+        lastPeekSide = side;
+        peekCooldownUntil = now + 6000;
+        triggerPeek(side);
+      }
+      return;
+    }
+    // 2) 在身上划过：累计位移够大 → 抖耳小跳（节流 1.5 秒）
+    let step = 0;
+    if (lastCursorPos) step = Math.hypot(p.x - lastCursorPos.x, p.y - lastCursorPos.y);
+    lastCursorPos = { x: p.x, y: p.y };
+    if (step > 0.004) sweepAcc += step;
+    if (sweepAcc > 0.55 && now - lastWiggleAt > 1500) {
+      sweepAcc = 0; lastWiggleAt = now; headDwellSince = 0;
+      triggerWiggle();
+      return;
+    }
+    // 3) 停在头上（上 42% 区域）几乎不动满 2.5 秒 → 伸爪去够（冷却 6 秒）
+    if (p.y < 0.42 && step <= 0.004) {
+      if (!headDwellSince) headDwellSince = now;
+      else if (now - headDwellSince >= 2500 && now >= reachCooldownUntil) {
+        headDwellSince = 0;
+        reachCooldownUntil = now + 6000;
+        triggerReach();
+      }
+    } else {
+      headDwellSince = 0;
+    }
   }
 
   // 丰富待机：每 40~70 秒轮换一次（丰富待机/伸懒腰/打哈欠），其余时间基础待机
