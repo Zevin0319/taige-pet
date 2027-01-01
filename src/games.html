@@ -69,7 +69,7 @@
     <div id="lvlBarBg"><div id="lvlBar"></div></div>
   </div>
   <button class="iconbtn" id="soundBtn" title="音效开关">🔊</button>
-  <button class="iconbtn" id="pauseBtn" title="暂停 (P)">⏸</button>
+  <button class="iconbtn" id="pauseBtn" title="暂停 (Esc)">⏸</button>
   <button class="iconbtn" id="closeBtn" title="关闭，回宠物">✕</button>
 </div>
 <div id="wrap">
@@ -167,7 +167,7 @@ const META = {
     tip: '空格 / ↑ / W / 点击 跳跃（按住更高）· 每 5 栏烟花 · P 暂停' },
   typing: { name: '⌨️ 打字大作战', img: 'assets/taige.png',
     intro: '单词从天而降，敲键盘把它们打掉！打对连击加速，打错断连击，漏掉扣一条命。',
-    tip: '直接敲键盘打单词 · 连击提升倍率 · P 暂停' },
+    tip: '直接敲键盘打单词 · 连击提升倍率 · Esc 暂停' },
 };
 let game = 'coffee', state = 'ready'; // ready | play | pause | over
 let score = 0, lives = 3, level = 1, combo = 0, comboT = 0, maxCombo = 0, elapsed = 0, last = 0;
@@ -573,7 +573,7 @@ function frame(now) {
       ctx.fillStyle = 'rgba(74,63,53,.35)'; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 26px "Microsoft YaHei"'; ctx.textAlign = 'center';
       ctx.fillText('⏸ 已暂停', W / 2, H / 2 - 6);
-      ctx.font = '14px "Microsoft YaHei"'; ctx.fillText('按 P 或点 ⏸ 继续', W / 2, H / 2 + 24);
+      ctx.font = '14px "Microsoft YaHei"'; ctx.fillText(game === 'typing' ? '按 Esc 或点 ⏸ 继续' : '按 P / Esc 或点 ⏸ 继续', W / 2, H / 2 + 24);
     }
   }
   // 粒子
@@ -685,7 +685,8 @@ addEventListener('mouseup', () => mouseDown = false);
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if ([' ', 'arrowup', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-  if (k === 'p' || k === 'escape') { togglePause(); return; }
+  if (k === 'escape') { togglePause(); return; }
+  if (k === 'p' && game !== 'typing') { togglePause(); return; }
   if (state === 'ready' || state === 'over') { if (k === ' ' || k === 'enter') startGame(); return; }
   if (state !== 'play') return;
   keys.add(k);
