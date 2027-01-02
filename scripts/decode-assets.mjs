@@ -1,69 +1,12 @@
-// 还原 assets-b64-parts/ 中的二进制素材（推送通道只支持 UTF-8 文本）
+// 从 assets-bundle-N.b64 素材包还原二进制素材（由 scripts/pack-assets.mjs 生成，勿手改清单）
+// 素材改动后在本地重跑 pack-assets.mjs，再把变动的包文件和本文件一起推送即可。
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
-const files = [
-  ["src/assets/celebrate.webm", ["src__assets__celebrate.webm.b64.part00"]],
-  ["src/assets/coffee.webm", ["src__assets__coffee.webm.b64.part00"]],
-  ["src/assets/coffee-refill.webm", ["src__assets__coffee-refill.webm.b64.part00"]],
-  ["src/assets/stretch.webm", ["src__assets__stretch.webm.b64.part00", "src__assets__stretch.webm.b64.part01"]],
-  ["src/assets/yawn.webm", ["src__assets__yawn.webm.b64.part00"]],
-  ["src/assets/idle-rich.webm", ["src__assets__idle-rich.webm.b64.part00"]],
-  ["src/assets/idle.webm", ["src__assets__idle.webm.b64.part00"]],
-  ["src/assets/making.webm", ["src__assets__making.webm.b64.part00"]],
-  ["src/assets/newyear.webm", ["src__assets__newyear.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-graze.webm", ["src__assets__sheep__sheep-graze.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-jump.webm", ["src__assets__sheep__sheep-jump.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-sleep.webm", ["src__assets__sheep__sheep-sleep.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-wave.webm", ["src__assets__sheep__sheep-wave.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-working.webm", ["src__assets__sheep__sheep-working.webm.b64.part00"]],
-  ["src/assets/sheep/sheep-making.webm", ["src__assets__sheep__sheep-making.webm.b64.part00"]],
-  ["src/assets/sheep/sheep.png", ["src__assets__sheep__sheep.png.b64.part00"]],
-  ["src/assets/sheep-newyear-fireworks.webm", ["src__assets__sheep-newyear-fireworks.webm.b64.part00", "src__assets__sheep-newyear-fireworks.webm.b64.part01"]],
-  ["src/assets/sleep.webm", ["src__assets__sleep.webm.b64.part00"]],
-  ["src/assets/taige.png", ["src__assets__taige.png.b64.part00"]],
-  ["src/assets/waking.webm", ["src__assets__waking.webm.b64.part00"]],
-  ["src/assets/working.webm", ["src__assets__working.webm.b64.part00", "src__assets__working.webm.b64.part01"]],
-  ["src/assets/florist.png", ["src__assets__florist.png.b64.part00", "src__assets__florist.png.b64.part01", "src__assets__florist.png.b64.part02", "src__assets__florist.png.b64.part03"]],
-  ["src/assets/florist-pick.webm", ["src__assets__florist-pick.webm.b64.part00"]],
-  ["src/assets/newyear-festive.webm", ["src__assets__newyear-festive.webm.b64.part00"]],
-  ["src/assets/cursor-peek.webm", ["src__assets__cursor-peek.webm.b64.part00"]],
-  ["src/assets/cursor-wiggle.webm", ["src__assets__cursor-wiggle.webm.b64.part00"]],
-  ["src/assets/cursor-reach.webm", ["src__assets__cursor-reach.webm.b64.part00", "src__assets__cursor-reach.webm.b64.part01"]],
-  ["src/assets/flowers/flower-tulip.png", ["src__assets__flowers__flower-tulip.png.b64.part00"]],
-  ["src/assets/flowers/flower-tulip-b.png", ["src__assets__flowers__flower-tulip-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-daisy.png", ["src__assets__flowers__flower-daisy.png.b64.part00"]],
-  ["src/assets/flowers/flower-daisy-b.png", ["src__assets__flowers__flower-daisy-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-rose.png", ["src__assets__flowers__flower-rose.png.b64.part00"]],
-  ["src/assets/flowers/flower-rose-b.png", ["src__assets__flowers__flower-rose-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-sunflower.png", ["src__assets__flowers__flower-sunflower.png.b64.part00"]],
-  ["src/assets/flowers/flower-sunflower-b.png", ["src__assets__flowers__flower-sunflower-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-lavender.png", ["src__assets__flowers__flower-lavender.png.b64.part00"]],
-  ["src/assets/flowers/flower-lavender-b.png", ["src__assets__flowers__flower-lavender-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-peony.png", ["src__assets__flowers__flower-peony.png.b64.part00"]],
-  ["src/assets/flowers/flower-peony-b.png", ["src__assets__flowers__flower-peony-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-hydrangea.png", ["src__assets__flowers__flower-hydrangea.png.b64.part00"]],
-  ["src/assets/flowers/flower-hydrangea-b.png", ["src__assets__flowers__flower-hydrangea-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-orchid.png", ["src__assets__flowers__flower-orchid.png.b64.part00"]],
-  ["src/assets/flowers/flower-orchid-b.png", ["src__assets__flowers__flower-orchid-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-blacktulip.png", ["src__assets__flowers__flower-blacktulip.png.b64.part00"]],
-  ["src/assets/flowers/flower-blacktulip-b.png", ["src__assets__flowers__flower-blacktulip-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-bluerose.png", ["src__assets__flowers__flower-bluerose.png.b64.part00"]],
-  ["src/assets/flowers/flower-bluerose-b.png", ["src__assets__flowers__flower-bluerose-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-himpoppy.png", ["src__assets__flowers__flower-himpoppy.png.b64.part00"]],
-  ["src/assets/flowers/flower-himpoppy-b.png", ["src__assets__flowers__flower-himpoppy-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-juliet.png", ["src__assets__flowers__flower-juliet.png.b64.part00"]],
-  ["src/assets/flowers/flower-juliet-b.png", ["src__assets__flowers__flower-juliet-b.png.b64.part00"]],
-  ["src/assets/flowers/flower-peonyking.png", ["src__assets__flowers__flower-peonyking.png.b64.part00"]],
-  ["src/assets/flowers/flower-peonyking-b.png", ["src__assets__flowers__flower-peonyking-b.png.b64.part00"]],
-  ["src-tauri/icons/128x128.png", ["src-tauri__icons__128x128.png.b64.part00"]],
-  ["src-tauri/icons/256x256.png", ["src-tauri__icons__256x256.png.b64.part00"]],
-  ["src-tauri/icons/32x32.png", ["src-tauri__icons__32x32.png.b64.part00"]],
-  ["src-tauri/icons/icon.ico", ["src-tauri__icons__icon.ico.b64.part00"]],
-  ["src-tauri/icons/icon.png", ["src-tauri__icons__icon.png.b64.part00"]],
-];
-for (const [rel, parts] of files) {
-  const b64 = parts.map(p => readFileSync('assets-b64-parts/' + p, 'utf8')).join('').replace(/\s+/g, '');
+const manifest = [["src/assets/celebrate.webm",0,0,506156],["src/assets/coffee.webm",0,506156,270068],["src/assets/coffee-refill.webm",0,776224,344408],["src/assets/stretch.webm",0,1120632,975616],["src/assets/yawn.webm",0,2096248,504920],["src/assets/idle-rich.webm",0,2601168,303712],["src/assets/idle.webm",0,2904880,225224],["src/assets/making.webm",0,3130104,340200],["src/assets/newyear.webm",1,0,662484],["src/assets/sheep/sheep-graze.webm",1,662484,532936],["src/assets/sheep/sheep-jump.webm",1,1195420,182644],["src/assets/sheep/sheep-sleep.webm",1,1378064,289316],["src/assets/sheep/sheep-wave.webm",1,1667380,407772],["src/assets/sheep/sheep-working.webm",1,2075152,808392],["src/assets/sheep/sheep-making.webm",2,0,782612],["src/assets/sheep/sheep.png",2,782612,331080],["src/assets/sheep-newyear-fireworks.webm",2,1113692,1708440],["src/assets/sleep.webm",2,2822132,115368],["src/assets/taige.png",2,2937500,407696],["src/assets/waking.webm",3,0,626156],["src/assets/working.webm",3,626156,916548],["src/assets/florist.png",4,0,2926088],["src/assets/florist-pick.webm",5,0,760764],["src/assets/newyear-festive.webm",5,760764,647912],["src/assets/cursor-peek.webm",5,1408676,647708],["src/assets/cursor-wiggle.webm",5,2056384,444900],["src/assets/cursor-reach.webm",5,2501284,920920],["src/assets/flowers/flower-tulip.png",6,0,98860],["src/assets/flowers/flower-tulip-b.png",6,98860,111640],["src/assets/flowers/flower-daisy.png",6,210500,101164],["src/assets/flowers/flower-daisy-b.png",6,311664,167848],["src/assets/flowers/flower-rose.png",6,479512,100096],["src/assets/flowers/flower-rose-b.png",6,579608,107908],["src/assets/flowers/flower-sunflower.png",6,687516,129848],["src/assets/flowers/flower-sunflower-b.png",6,817364,148084],["src/assets/flowers/flower-lavender.png",6,965448,97440],["src/assets/flowers/flower-lavender-b.png",6,1062888,143448],["src/assets/flowers/flower-peony.png",6,1206336,130140],["src/assets/flowers/flower-peony-b.png",6,1336476,162456],["src/assets/flowers/flower-hydrangea.png",6,1498932,157716],["src/assets/flowers/flower-hydrangea-b.png",6,1656648,174984],["src/assets/flowers/flower-orchid.png",6,1831632,110292],["src/assets/flowers/flower-orchid-b.png",6,1941924,100584],["src/assets/flowers/flower-blacktulip.png",6,2042508,66592],["src/assets/flowers/flower-blacktulip-b.png",6,2109100,72888],["src/assets/flowers/flower-bluerose.png",6,2181988,103036],["src/assets/flowers/flower-bluerose-b.png",6,2285024,106460],["src/assets/flowers/flower-himpoppy.png",6,2391484,107164],["src/assets/flowers/flower-himpoppy-b.png",6,2498648,109724],["src/assets/flowers/flower-juliet.png",6,2608372,107236],["src/assets/flowers/flower-juliet-b.png",6,2715608,104568],["src/assets/flowers/flower-peonyking.png",6,2820176,121872],["src/assets/flowers/flower-peonyking-b.png",6,2942048,155188],["src-tauri/icons/128x128.png",6,3097236,42092],["src-tauri/icons/256x256.png",6,3139328,142068],["src-tauri/icons/32x32.png",6,3281396,4044],["src-tauri/icons/icon.ico",6,3285440,212232],["src-tauri/icons/icon.png",7,0,142068]];
+const cache = {};
+for (const [rel, idx, off, len] of manifest) {
+  if (!cache[idx]) cache[idx] = readFileSync('assets-bundle-' + idx + '.b64', 'utf8');
   mkdirSync(dirname(rel), { recursive: true });
-  writeFileSync(rel, Buffer.from(b64, 'base64'));
+  writeFileSync(rel, Buffer.from(cache[idx].slice(off, off + len), 'base64'));
   console.log('decoded', rel);
 }
